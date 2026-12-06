@@ -2,6 +2,7 @@ import AppKit
 import CapiCore
 import Foundation
 import ServiceManagement
+import UniformTypeIdentifiers
 
 /// Executes macOS application lifecycle actions and manages app icon caching and launch-at-login.
 @MainActor
@@ -92,6 +93,7 @@ final class AppIconCache {
     private var fileCache: [String: NSImage] = [:]
     private var fileCacheOrder: [String] = []
     private var missingBundleIDs: Set<String> = []
+    private var missingSystemAppPaths: Set<String> = []
     private var prewarmTask: Task<Void, Never>?
 
     private static func rasterizeBitmapIcon(
@@ -178,18 +180,69 @@ final class AppIconCache {
     }
 
     func fileIcon(for url: URL) -> NSImage {
-        let key = url.path
+        iconForFile(path: url.path, size: 24)
+    }
+
+    /// Fetches the genuine macOS Finder/LaunchServices icon for a file path (or its UTType
+    /// extension when the path does not exist on disk, e.g. archived/snapshot paths),
+    /// pre-rasterized into a bounded `<= 96px` `NSBitmapImageRep` for 120fps scrolling.
+    func iconForFile(path: String, size: CGFloat = 24) -> NSImage {
+        let clampedSize = min(48, max(16, size))
+        let pixelSide = min(96, max(32, Int((clampedSize * 2.0).rounded())))
+        let exists = FileManager.default.fileExists(atPath: path)
+        let ext = (path as NSString).pathExtension.lowercased()
+        let cacheBucket: String = {
+            if exists {
+                return "path:\(path)"
+            }
+            if !ext.isEmpty {
+                return "ext:\(ext)"
+            }
+            return "path:\(path)"
+        }()
+        let key = "\(cacheBucket)@\(pixelSide)"
         if let cached = fileCache[key] {
             return cached
         }
-        let raw = NSWorkspace.shared.icon(forFile: key)
-        let image = Self.rasterizeBitmapIcon(raw, pixelSide: 64, pointSide: 32)
+
+        let raw: NSImage
+        if exists {
+            raw = NSWorkspace.shared.icon(forFile: path)
+        } else if !ext.isEmpty, let utType = UTType(filenameExtension: ext) {
+            raw = NSWorkspace.shared.icon(for: utType)
+        } else {
+            raw = NSWorkspace.shared.icon(forFile: path)
+        }
+
+        let image = Self.rasterizeBitmapIcon(raw, pixelSide: pixelSide, pointSide: clampedSize)
         fileCache[key] = image
         fileCacheOrder.append(key)
         if fileCacheOrder.count > 256 {
             let evicted = fileCacheOrder.removeFirst()
             fileCache.removeValue(forKey: evicted)
         }
+        return image
+    }
+
+    /// Fetches and caches an official macOS system application icon (e.g. Calculator.app, Terminal.app)
+    /// pre-rasterized into a bounded `<= 96px` bitmap, returning `nil` if the bundle is unavailable.
+    func iconForSystemApp(bundlePath: String, size: CGFloat = 24) -> NSImage? {
+        let clampedSize = min(48, max(16, size))
+        let pixelSide = min(96, max(32, Int((clampedSize * 2.0).rounded())))
+        let key = "\(bundlePath)@\(pixelSide)"
+        if let cached = pathCache[key] {
+            return cached
+        }
+        if missingSystemAppPaths.contains(bundlePath) {
+            return nil
+        }
+        guard FileManager.default.fileExists(atPath: bundlePath) else {
+            missingSystemAppPaths.insert(bundlePath)
+            return nil
+        }
+        let raw = NSWorkspace.shared.icon(forFile: bundlePath)
+        let image = Self.rasterizeBitmapIcon(raw, pixelSide: pixelSide, pointSide: clampedSize)
+        pathCache[key] = image
         return image
     }
 

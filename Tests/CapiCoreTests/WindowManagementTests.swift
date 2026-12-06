@@ -6,8 +6,8 @@ import XCTest
 final class WindowManagementTests: XCTestCase {
     // MARK: - Action Metadata
 
-    func testAllTwelveSnapActionsHaveCompleteMetadataAndCodableRoundTrip() throws {
-        XCTAssertEqual(WindowSnapAction.allCases.count, 12)
+    func testAllTwentySnapActionsHaveCompleteMetadataAndCodableRoundTrip() throws {
+        XCTAssertEqual(WindowSnapAction.allCases.count, 20)
 
         for action in WindowSnapAction.allCases {
             XCTAssertFalse(action.displayName.isEmpty, "\(action) missing displayName")
@@ -18,6 +18,19 @@ final class WindowManagementTests: XCTestCase {
             let encoded = try JSONEncoder().encode(action)
             let decoded = try JSONDecoder().decode(WindowSnapAction.self, from: encoded)
             XCTAssertEqual(decoded, action)
+
+            // Every action must be searchable via universal window/snap/Chinese/Pinyin triggers.
+            for universalQuery in ["窗口", "分屏", "window", "snap", "fp", "ck"] {
+                XCTAssertNotNil(
+                    SearchMatcher.match(
+                        query: universalQuery,
+                        displayName: action.displayName,
+                        alternateNames: action.alternateSearchNames,
+                        allowFuzzy: false
+                    ),
+                    "Expected '\(universalQuery)' to match \(action)"
+                )
+            }
         }
 
         XCTAssertEqual(WindowSnapAction.leftHalf.displayName, "窗口：左半屏")
@@ -28,6 +41,26 @@ final class WindowManagementTests: XCTestCase {
         XCTAssertTrue(WindowSnapAction.rightHalf.alternateSearchNames.contains("Right Half"))
         XCTAssertTrue(WindowSnapAction.rightHalf.alternateSearchNames.contains("ybp"))
 
+        XCTAssertEqual(WindowSnapAction.leftThird.displayName, "窗口：左三分之一")
+        XCTAssertTrue(WindowSnapAction.leftThird.alternateSearchNames.contains("1/3"))
+        XCTAssertTrue(WindowSnapAction.leftThird.alternateSearchNames.contains("zsfzy"))
+
+        XCTAssertEqual(WindowSnapAction.centerThird.displayName, "窗口：中三分之一")
+        XCTAssertTrue(WindowSnapAction.centerThird.alternateSearchNames.contains("1/3"))
+
+        XCTAssertEqual(WindowSnapAction.rightThird.displayName, "窗口：右三分之一")
+        XCTAssertTrue(WindowSnapAction.rightThird.alternateSearchNames.contains("ysfzy"))
+
+        XCTAssertEqual(WindowSnapAction.leftTwoThirds.displayName, "窗口：左三分之二")
+        XCTAssertTrue(WindowSnapAction.leftTwoThirds.alternateSearchNames.contains("2/3"))
+
+        XCTAssertEqual(WindowSnapAction.rightTwoThirds.displayName, "窗口：右三分之二")
+        XCTAssertTrue(WindowSnapAction.rightTwoThirds.alternateSearchNames.contains("2/3"))
+
+        XCTAssertEqual(WindowSnapAction.almostMaximize.displayName, "窗口：几乎最大化")
+        XCTAssertEqual(WindowSnapAction.center.displayName, "窗口：居中（保持尺寸）")
+        XCTAssertTrue(WindowSnapAction.center.alternateSearchNames.contains("juzhong"))
+
         XCTAssertEqual(WindowSnapAction.center70.displayName, "窗口：居中 70%")
         XCTAssertTrue(WindowSnapAction.center70.alternateSearchNames.contains("jz"))
 
@@ -36,6 +69,9 @@ final class WindowManagementTests: XCTestCase {
 
         XCTAssertEqual(WindowSnapAction.nextDisplay.displayName, "窗口：移至下一显示器")
         XCTAssertTrue(WindowSnapAction.nextDisplay.alternateSearchNames.contains("Next Display"))
+
+        XCTAssertEqual(WindowSnapAction.previousDisplay.displayName, "窗口：移至上一显示器")
+        XCTAssertTrue(WindowSnapAction.previousDisplay.alternateSearchNames.contains("Previous Display"))
 
         XCTAssertEqual(WindowSnapAction.restorePrevious.displayName, "窗口：恢复原尺寸")
         XCTAssertTrue(WindowSnapAction.restorePrevious.alternateSearchNames.contains("Restore"))
@@ -142,6 +178,176 @@ final class WindowManagementTests: XCTestCase {
                 allScreenVisibleFrames: screens
             ),
             CGRect(x: 720, y: 60, width: 720, height: 400)
+        )
+
+        // Thirds & Two-Thirds on 1440px screen (exact 480 / 960 splits)
+        XCTAssertEqual(
+            WindowSnapGeometry.targetFrame(
+                for: .leftThird,
+                currentFrame: current,
+                currentScreenVisibleFrame: visible,
+                allScreenVisibleFrames: screens
+            ),
+            CGRect(x: 0, y: 60, width: 480, height: 800)
+        )
+        XCTAssertEqual(
+            WindowSnapGeometry.targetFrame(
+                for: .centerThird,
+                currentFrame: current,
+                currentScreenVisibleFrame: visible,
+                allScreenVisibleFrames: screens
+            ),
+            CGRect(x: 480, y: 60, width: 480, height: 800)
+        )
+        XCTAssertEqual(
+            WindowSnapGeometry.targetFrame(
+                for: .rightThird,
+                currentFrame: current,
+                currentScreenVisibleFrame: visible,
+                allScreenVisibleFrames: screens
+            ),
+            CGRect(x: 960, y: 60, width: 480, height: 800)
+        )
+        XCTAssertEqual(
+            WindowSnapGeometry.targetFrame(
+                for: .leftTwoThirds,
+                currentFrame: current,
+                currentScreenVisibleFrame: visible,
+                allScreenVisibleFrames: screens
+            ),
+            CGRect(x: 0, y: 60, width: 960, height: 800)
+        )
+        XCTAssertEqual(
+            WindowSnapGeometry.targetFrame(
+                for: .rightTwoThirds,
+                currentFrame: current,
+                currentScreenVisibleFrame: visible,
+                allScreenVisibleFrames: screens
+            ),
+            CGRect(x: 480, y: 60, width: 960, height: 800)
+        )
+
+        // Almost Maximize (90% centered)
+        XCTAssertEqual(
+            WindowSnapGeometry.targetFrame(
+                for: .almostMaximize,
+                currentFrame: current,
+                currentScreenVisibleFrame: visible,
+                allScreenVisibleFrames: screens
+            ),
+            CGRect(x: 72, y: 100, width: 1296, height: 720)
+        )
+
+        // Center (keep current 700x500 size)
+        XCTAssertEqual(
+            WindowSnapGeometry.targetFrame(
+                for: .center,
+                currentFrame: current,
+                currentScreenVisibleFrame: visible,
+                allScreenVisibleFrames: screens
+            ),
+            CGRect(x: 370, y: 210, width: 700, height: 500)
+        )
+    }
+
+    func testThirdsPartitionOddDimensionScreenWithoutGapOrOverlap() throws {
+        let visible = CGRect(x: -1511, y: 37, width: 1511, height: 945)
+        let current = CGRect(x: -1200, y: 200, width: 600, height: 500)
+        let screens = [visible]
+
+        let t1 = try XCTUnwrap(WindowSnapGeometry.targetFrame(for: .leftThird, currentFrame: current, currentScreenVisibleFrame: visible, allScreenVisibleFrames: screens))
+        let t2 = try XCTUnwrap(WindowSnapGeometry.targetFrame(for: .centerThird, currentFrame: current, currentScreenVisibleFrame: visible, allScreenVisibleFrames: screens))
+        let t3 = try XCTUnwrap(WindowSnapGeometry.targetFrame(for: .rightThird, currentFrame: current, currentScreenVisibleFrame: visible, allScreenVisibleFrames: screens))
+        let l23 = try XCTUnwrap(WindowSnapGeometry.targetFrame(for: .leftTwoThirds, currentFrame: current, currentScreenVisibleFrame: visible, allScreenVisibleFrames: screens))
+        let r23 = try XCTUnwrap(WindowSnapGeometry.targetFrame(for: .rightTwoThirds, currentFrame: current, currentScreenVisibleFrame: visible, allScreenVisibleFrames: screens))
+
+        XCTAssertEqual(t1.maxX, t2.minX)
+        XCTAssertEqual(t2.maxX, t3.minX)
+        XCTAssertEqual(t1.union(t2).union(t3), visible)
+        XCTAssertEqual(l23.maxX, t3.minX)
+        XCTAssertEqual(l23.union(t3), visible)
+        XCTAssertEqual(t1.maxX, r23.minX)
+        XCTAssertEqual(t1.union(r23), visible)
+    }
+
+    func testCenterClampsOversizedWindowToVisibleFrameAndHandlesEmptySize() throws {
+        let visible = CGRect(x: 0, y: 50, width: 1280, height: 720)
+        let oversized = CGRect(x: -200, y: -100, width: 1920, height: 1080)
+
+        let clamped = try XCTUnwrap(
+            WindowSnapGeometry.targetFrame(
+                for: .center,
+                currentFrame: oversized,
+                currentScreenVisibleFrame: visible,
+                allScreenVisibleFrames: [visible]
+            )
+        )
+        XCTAssertEqual(clamped, visible)
+
+        let fallback = try XCTUnwrap(
+            WindowSnapGeometry.targetFrame(
+                for: .center,
+                currentFrame: .zero,
+                currentScreenVisibleFrame: visible,
+                allScreenVisibleFrames: [visible]
+            )
+        )
+        XCTAssertEqual(
+            fallback,
+            WindowSnapGeometry.targetFrame(
+                for: .center70,
+                currentFrame: .zero,
+                currentScreenVisibleFrame: visible,
+                allScreenVisibleFrames: [visible]
+            )
+        )
+    }
+
+    func testRepeatedActionCyclingLeftAndRightHalves() throws {
+        let visible = CGRect(x: 0, y: 60, width: 1440, height: 800)
+        let arbitrary = CGRect(x: 200, y: 180, width: 700, height: 500)
+
+        // Left side cycle: arbitrary -> 1/2 -> 2/3 -> 1/3 -> 1/2 (including <=8pt tolerance)
+        XCTAssertEqual(
+            WindowSnapGeometry.resolvedActionForCycling(.leftHalf, currentFrame: arbitrary, currentScreenVisibleFrame: visible),
+            .leftHalf
+        )
+        let leftHalf = try XCTUnwrap(WindowSnapGeometry.targetFrame(for: .leftHalf, currentFrame: arbitrary, currentScreenVisibleFrame: visible, allScreenVisibleFrames: [visible]))
+        let leftHalfJittered = CGRect(x: leftHalf.minX + 3, y: leftHalf.minY, width: leftHalf.width - 4, height: leftHalf.height)
+        XCTAssertEqual(
+            WindowSnapGeometry.resolvedActionForCycling(.leftHalf, currentFrame: leftHalfJittered, currentScreenVisibleFrame: visible),
+            .leftTwoThirds
+        )
+        let leftTwoThirds = try XCTUnwrap(WindowSnapGeometry.targetFrame(for: .leftTwoThirds, currentFrame: leftHalf, currentScreenVisibleFrame: visible, allScreenVisibleFrames: [visible]))
+        XCTAssertEqual(
+            WindowSnapGeometry.resolvedActionForCycling(.leftHalf, currentFrame: leftTwoThirds, currentScreenVisibleFrame: visible),
+            .leftThird
+        )
+        let leftThird = try XCTUnwrap(WindowSnapGeometry.targetFrame(for: .leftThird, currentFrame: leftTwoThirds, currentScreenVisibleFrame: visible, allScreenVisibleFrames: [visible]))
+        XCTAssertEqual(
+            WindowSnapGeometry.resolvedActionForCycling(.leftHalf, currentFrame: leftThird, currentScreenVisibleFrame: visible),
+            .leftHalf
+        )
+
+        // Right side cycle: arbitrary -> 1/2 -> 2/3 -> 1/3 -> 1/2
+        XCTAssertEqual(
+            WindowSnapGeometry.resolvedActionForCycling(.rightHalf, currentFrame: arbitrary, currentScreenVisibleFrame: visible),
+            .rightHalf
+        )
+        let rightHalf = try XCTUnwrap(WindowSnapGeometry.targetFrame(for: .rightHalf, currentFrame: arbitrary, currentScreenVisibleFrame: visible, allScreenVisibleFrames: [visible]))
+        XCTAssertEqual(
+            WindowSnapGeometry.resolvedActionForCycling(.rightHalf, currentFrame: rightHalf, currentScreenVisibleFrame: visible),
+            .rightTwoThirds
+        )
+        let rightTwoThirds = try XCTUnwrap(WindowSnapGeometry.targetFrame(for: .rightTwoThirds, currentFrame: rightHalf, currentScreenVisibleFrame: visible, allScreenVisibleFrames: [visible]))
+        XCTAssertEqual(
+            WindowSnapGeometry.resolvedActionForCycling(.rightHalf, currentFrame: rightTwoThirds, currentScreenVisibleFrame: visible),
+            .rightThird
+        )
+        let rightThird = try XCTUnwrap(WindowSnapGeometry.targetFrame(for: .rightThird, currentFrame: rightTwoThirds, currentScreenVisibleFrame: visible, allScreenVisibleFrames: [visible]))
+        XCTAssertEqual(
+            WindowSnapGeometry.resolvedActionForCycling(.rightHalf, currentFrame: rightThird, currentScreenVisibleFrame: visible),
+            .rightHalf
         )
     }
 
@@ -284,6 +490,47 @@ final class WindowManagementTests: XCTestCase {
             )
         )
         XCTAssertEqual(wrappedToLeft, frameOnLeft)
+
+        // Previous display wraps backward: leftScreen -> rightScreen -> mainScreen -> leftScreen!
+        let prevToRight = try XCTUnwrap(
+            WindowSnapGeometry.targetFrame(
+                for: .previousDisplay,
+                currentFrame: frameOnLeft,
+                currentScreenVisibleFrame: leftScreen,
+                allScreenVisibleFrames: sorted
+            )
+        )
+        XCTAssertEqual(prevToRight, CGRect(x: 2880, y: 200, width: 720, height: 900))
+
+        let prevToMain = try XCTUnwrap(
+            WindowSnapGeometry.targetFrame(
+                for: .previousDisplay,
+                currentFrame: prevToRight,
+                currentScreenVisibleFrame: rightScreen,
+                allScreenVisibleFrames: sorted
+            )
+        )
+        XCTAssertEqual(prevToMain, CGRect(x: 0, y: 0, width: 1440, height: 1800))
+
+        let prevBackToLeft = try XCTUnwrap(
+            WindowSnapGeometry.targetFrame(
+                for: .previousDisplay,
+                currentFrame: prevToMain,
+                currentScreenVisibleFrame: mainScreen,
+                allScreenVisibleFrames: sorted
+            )
+        )
+        XCTAssertEqual(prevBackToLeft, frameOnLeft)
+
+        // Single display returns nil for previousDisplay as well.
+        XCTAssertNil(
+            WindowSnapGeometry.targetFrame(
+                for: .previousDisplay,
+                currentFrame: frameOnLeft,
+                currentScreenVisibleFrame: leftScreen,
+                allScreenVisibleFrames: [leftScreen]
+            )
+        )
     }
 
     func testNextDisplayClampsPartiallyOffscreenWindowIntoDestination() throws {

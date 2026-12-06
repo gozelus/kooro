@@ -56,7 +56,7 @@ struct ActionsPopoverView: View {
         let outerRadius = CapiRadius.popover.z(z)
         let rowRadius = CapiRadius.popoverRow.z(z)
 
-        let rowsContent = VStack(alignment: .leading, spacing: 2.z(z)) {
+        let listRows = VStack(alignment: .leading, spacing: 2.z(z)) {
             ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
                 if action.isDestructive && index > 0 && !actions[index - 1].isDestructive {
                     Rectangle()
@@ -84,7 +84,9 @@ struct ActionsPopoverView: View {
 
                         Spacer(minLength: 8.z(z))
 
-                        KeycapBadge(text: action.shortcut, palette: palette, surface: resolvedSurface)
+                        if !action.shortcut.isEmpty {
+                            KeycapBadge(text: action.shortcut, palette: palette, surface: resolvedSurface)
+                        }
                     }
                     .padding(.horizontal, 8.z(z))
                     .frame(height: 30.z(z))
@@ -107,6 +109,7 @@ struct ActionsPopoverView: View {
                 )
                 .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
                 .capiKeyboardBinding("↑/↓ · ↵")
+                .id(action.id)
                 .onHover { inside in
                     if inside {
                         onHover(index)
@@ -114,8 +117,26 @@ struct ActionsPopoverView: View {
                 }
             }
         }
+
+        let rowsContent = Group {
+            if actions.count > 9 && !isSnapshotMode {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        listRows
+                    }
+                    .frame(maxHeight: 316.z(z))
+                    .onChange(of: selectedIndex) { _, newIdx in
+                        if actions.indices.contains(newIdx) {
+                            proxy.scrollTo(actions[newIdx].id, anchor: .center)
+                        }
+                    }
+                }
+            } else {
+                listRows
+            }
+        }
         .padding(6.z(z))
-        .frame(width: 236.z(z).rounded())
+        .frame(width: 248.z(z).rounded())
         .capiContainerShape(cornerRadius: outerRadius)
         .animation(
             CapiMotion.glide(reduceMotion: reduceMotion, isSnapshot: isSnapshotMode),

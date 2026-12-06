@@ -11,6 +11,8 @@ enum WindowSnapOutcome: Equatable, Sendable {
     case failed(String)
 }
 
+typealias WindowSnapExecutionResult = WindowSnapOutcome
+
 /// Manages macOS window snapping, multi-display movement, and pre-snap frame restoration
 /// using public Accessibility (`AXUIElement`) APIs.
 @MainActor
@@ -24,6 +26,23 @@ final class WindowManagerService {
 
     init(maxCachedFrames: Int = 64) {
         self.maxCachedFrames = max(1, maxCachedFrames)
+    }
+
+    /// Snaps the frontmost (focused/main) window of a running application identified by `bundleID`.
+    @discardableResult
+    func snapFrontWindow(
+        ofBundleIdentifier bundleID: String,
+        action: WindowSnapAction
+    ) -> WindowSnapExecutionResult {
+        guard !bundleID.isEmpty else {
+            return .noFocusableWindow
+        }
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .first(where: { !$0.isTerminated })
+        guard let targetApp = running else {
+            return .noFocusableWindow
+        }
+        return perform(action, on: targetApp)
     }
 
     /// Performs `action` on the focused (or main) window of `targetApp`.
@@ -74,12 +93,26 @@ final class WindowManagerService {
         if action == .restorePrevious, storedPreviousFrame == nil {
             return .failed("没有可恢复的窗口历史尺寸")
         }
-        if action == .nextDisplay, sortedVisibleFrames.count <= 1 {
+        if (action == .nextDisplay || action == .previousDisplay), sortedVisibleFrames.count <= 1 {
             return .failed("当前仅连接单个显示器")
         }
 
-        guard let targetAppKitFrame = WindowSnapGeometry.targetFrame(
+        // Rectangle-style repeated-action cycling (1/2 -> 2/3 -> 1/3 -> 1/2) on consecutive side snaps.
+        let isSideCycleContinuation = WindowSnapGeometry.isWindowInSideCycle(
             for: action,
+            currentFrame: currentAppKitFrame,
+            currentScreenVisibleFrame: currentScreenVisibleFrame,
+            tolerance: 8
+        )
+        let effectiveAction = WindowSnapGeometry.resolvedActionForCycling(
+            action,
+            currentFrame: currentAppKitFrame,
+            currentScreenVisibleFrame: currentScreenVisibleFrame,
+            tolerance: 8
+        )
+
+        guard let targetAppKitFrame = WindowSnapGeometry.targetFrame(
+            for: effectiveAction,
             currentFrame: currentAppKitFrame,
             currentScreenVisibleFrame: currentScreenVisibleFrame,
             allScreenVisibleFrames: sortedVisibleFrames,
@@ -89,8 +122,11 @@ final class WindowManagerService {
         }
 
         // Persist the pre-snap frame BEFORE applying a snap preset so `restorePrevious` can undo it.
+        // When continuing a side cycle (1/2 -> 2/3 -> 1/3), preserve the original pre-snap frame.
         let priorCachedFrame = storedPreviousFrame
-        if action != .restorePrevious {
+        let shouldPersistPreSnap = (effectiveAction != .restorePrevious)
+            && !(isSideCycleContinuation && storedPreviousFrame != nil)
+        if shouldPersistPreSnap {
             storePreviousFrame(currentAppKitFrame, forKey: cacheKey)
         }
 
@@ -101,12 +137,12 @@ final class WindowManagerService {
 
         switch applyFrame(targetAXFrame, to: windowElement) {
         case .success:
-            if action == .restorePrevious {
+            if effectiveAction == .restorePrevious {
                 removePreviousFrame(forKey: cacheKey)
             }
-            return .applied("已执行\(action.displayName)")
+            return .applied("已执行\(effectiveAction.displayName)")
         case .failure(let message):
-            if action != .restorePrevious {
+            if shouldPersistPreSnap {
                 if let priorCachedFrame {
                     storePreviousFrame(priorCachedFrame, forKey: cacheKey)
                 } else {

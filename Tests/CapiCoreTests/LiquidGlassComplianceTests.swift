@@ -556,6 +556,13 @@ final class LiquidGlassComplianceTests: XCTestCase {
                 XCTFail("HIG-SFS / AGENTS.md §1 violation at \(relPath):\(hit.line) — custom hand-drawn Canvas/Path graphic forbidden in Views/; use official SF Symbols or NSWorkspace app/file icons.")
             }
         }
+
+        // Clipboard file rows & preview pane must render genuine macOS Finder icons via AppIconCache.iconForFile(.
+        let clipboardSource = Self.stripSwiftCommentsPreservingLines(try Self.readSource("Sources/Capi/Views/ClipboardHistoryView.swift"))
+        XCTAssertTrue(
+            clipboardSource.contains("iconForFile("),
+            "HIG-SFS Official Apple Icon Gate failed: ClipboardHistoryView.swift must render genuine macOS file icons via AppIconCache.shared.iconForFile("
+        )
     }
 
     // MARK: - Source Compliance Helpers

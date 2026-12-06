@@ -980,6 +980,8 @@ struct SettingsView: View {
 
     private var extensionsTab: some View {
         Form {
+            windowSnapShortcutsSection
+
             Section("Raycast 一键导入") {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -1220,10 +1222,94 @@ struct SettingsView: View {
             Section("内建效率指令速查") {
                 quickRefRow(title: "计算 / 换算 / 时间戳 / 日期", syntax: "20% of 350 · 1 gb to mb · 0xff to dec · now in tokyo · today + 14d")
                 quickRefRow(title: "本地文件检索与 QuickLook", syntax: "'关键词 / f 关键词 / 文件 关键词 · 选中后按 ⌘Y 或 ⌥Space 预览")
-                quickRefRow(title: "窗口分屏管理", syntax: "左半屏 (zbp) · 右半屏 · 最大化 (zdh) · 居中 70% · 四分之一屏 · 下一显示器 · 恢复原尺寸")
+                quickRefRow(title: "窗口分屏管理（20 项预设）", syntax: "窗口管理 / 分屏 (fp) · 左/右半屏连续触发循环 1/2→2/3→1/3 · 左/中/右 1/3 · 左/右 2/3 · 几乎最大化 · 居中 · 上/下一显示器 · 恢复")
             }
         }
         .formStyle(.grouped)
+    }
+
+    private static let configurableWindowSnapActions: [(action: WindowSnapAction, subtitle: String)] = [
+        (.leftHalf, "连续触发循环 1/2 → 2/3 → 1/3"),
+        (.rightHalf, "连续触发循环 1/2 → 2/3 → 1/3"),
+        (.topHalf, "贴靠屏幕上半部分"),
+        (.bottomHalf, "贴靠屏幕下半部分"),
+        (.maximize, "铺满当前屏幕可用区域"),
+        (.almostMaximize, "缩放至 90% 并居中"),
+        (.center, "保持当前尺寸并移至屏幕中央"),
+        (.center70, "缩放至 70% 并居中"),
+        (.leftThird, "左侧三分之一（1/3）"),
+        (.centerThird, "中间三分之一（1/3）"),
+        (.rightThird, "右侧三分之一（1/3）"),
+        (.leftTwoThirds, "左侧三分之二（2/3）"),
+        (.rightTwoThirds, "右侧三分之二（2/3）"),
+        (.nextDisplay, "移至下一个显示器"),
+        (.previousDisplay, "移至上一个显示器"),
+        (.restorePrevious, "还原调整前的窗口尺寸")
+    ]
+
+    private var windowSnapShortcutsSection: some View {
+        Section("窗口分屏与快捷键") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("绑定全局快捷键后，无需呼出启动器即可随时贴靠前台应用窗口；需在「通用与快捷键」开启辅助功能权限。")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 8) {
+                    settingsActionButton(
+                        title: "套用经典分屏快捷键（⌃⌥ 方向键 / D·E·F·G·T）",
+                        prominent: true
+                    ) {
+                        model.updatePreferences { prefs in
+                            prefs.windowSnapHotkeys = CapiPreferences.classicWindowSnapPreset
+                        }
+                    }
+
+                    settingsActionButton(
+                        title: "清空分屏快捷键",
+                        disabled: model.preferences.windowSnapHotkeys.isEmpty
+                    ) {
+                        model.updatePreferences { prefs in
+                            prefs.windowSnapHotkeys = [:]
+                        }
+                    }
+                }
+            }
+
+            ForEach(Self.configurableWindowSnapActions, id: \.action) { entry in
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: entry.action.symbolName)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 18, alignment: .center)
+                        .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.action.displayName)
+                            .font(.system(size: 12.5, weight: .medium))
+                        Text(entry.subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    ShortcutRecorderView(
+                        title: entry.action.displayName,
+                        binding: Binding(
+                            get: { model.preferences.windowSnapHotkey(for: entry.action) },
+                            set: { newBinding in
+                                model.updatePreferences { prefs in
+                                    prefs.setWindowSnapHotkey(newBinding, for: entry.action)
+                                }
+                            }
+                        ),
+                        palette: palette,
+                        isSnapshotMode: model.isSnapshotMode,
+                        onRecordingStateChanged: onRecordingHotkey
+                    )
+                }
+            }
+        }
     }
 
     private func extensionTagPill(_ text: String, monospace: Bool = false) -> some View {

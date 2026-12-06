@@ -100,6 +100,45 @@ final class SettingsTests: XCTestCase {
         let posDecoded = try JSONDecoder().decode(CapiPreferences.self, from: posData)
         XCTAssertEqual(posDecoded.launcherNormalizedMidX ?? -1, 0.62, accuracy: 0.0001)
         XCTAssertEqual(posDecoded.launcherNormalizedTopY ?? -1, 0.98, accuracy: 0.0001)
+        XCTAssertTrue(decoded.windowSnapHotkeys.isEmpty)
+    }
+
+    func testWindowSnapHotkeysClassicPresetAndCodableRoundTrip() throws {
+        let preset = CapiPreferences.classicWindowSnapPreset
+        XCTAssertEqual(preset.count, 13)
+        XCTAssertEqual(preset[WindowSnapAction.leftHalf.rawValue]?.compactLabel, "⌃⌥←")
+        XCTAssertEqual(preset[WindowSnapAction.rightHalf.rawValue]?.compactLabel, "⌃⌥→")
+        XCTAssertEqual(preset[WindowSnapAction.topHalf.rawValue]?.compactLabel, "⌃⌥↑")
+        XCTAssertEqual(preset[WindowSnapAction.bottomHalf.rawValue]?.compactLabel, "⌃⌥↓")
+        XCTAssertEqual(preset[WindowSnapAction.maximize.rawValue]?.compactLabel, "⌃⌥↵")
+        XCTAssertEqual(preset[WindowSnapAction.center.rawValue]?.compactLabel, "⌃⌥C")
+        XCTAssertEqual(preset[WindowSnapAction.restorePrevious.rawValue]?.compactLabel, "⌃⌥⌫")
+        XCTAssertEqual(preset[WindowSnapAction.leftThird.rawValue]?.compactLabel, "⌃⌥D")
+        XCTAssertEqual(preset[WindowSnapAction.centerThird.rawValue]?.compactLabel, "⌃⌥F")
+        XCTAssertEqual(preset[WindowSnapAction.rightThird.rawValue]?.compactLabel, "⌃⌥G")
+        XCTAssertEqual(preset[WindowSnapAction.leftTwoThirds.rawValue]?.compactLabel, "⌃⌥E")
+        XCTAssertEqual(preset[WindowSnapAction.rightTwoThirds.rawValue]?.compactLabel, "⌃⌥T")
+        XCTAssertEqual(preset[WindowSnapAction.nextDisplay.rawValue]?.compactLabel, "⌃⌥⇥")
+
+        for binding in preset.values {
+            XCTAssertFalse(binding.isDisabled)
+            XCTAssertFalse(binding.conflictsWithInputSourceSwitch)
+        }
+
+        var prefs = CapiPreferences.default
+        XCTAssertTrue(prefs.windowSnapHotkeys.isEmpty)
+        XCTAssertEqual(prefs.windowSnapHotkey(for: .leftHalf), .disabled)
+
+        prefs.windowSnapHotkeys = preset
+        XCTAssertEqual(prefs.windowSnapHotkey(for: .leftHalf).compactLabel, "⌃⌥←")
+
+        prefs.setWindowSnapHotkey(.disabled, for: .leftHalf)
+        XCTAssertEqual(prefs.windowSnapHotkey(for: .leftHalf), .disabled)
+        XCTAssertNil(prefs.windowSnapHotkeys[WindowSnapAction.leftHalf.rawValue])
+
+        let data = try JSONEncoder().encode(prefs)
+        let decoded = try JSONDecoder().decode(CapiPreferences.self, from: data)
+        XCTAssertEqual(decoded, prefs)
     }
 
     func testDoubleModifierTapTrackerCleanDoubleTapAndReset() {

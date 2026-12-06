@@ -139,24 +139,8 @@ struct ClipboardHistoryView: View {
 
     private var searchHeader: some View {
         HStack(spacing: 10.z(z)) {
-            Button {
-                model.returnToLauncher()
-            } label: {
-                HStack(spacing: 4.z(z)) {
-                    Image(systemName: "arrow.left")
-                        .font(.system(size: 10.5.z(z), weight: .semibold))
-                    Text("Esc")
-                        .font(.system(size: 10.5.z(z), weight: .medium, design: .monospaced))
-                }
-            }
-            .capiGlassPillButton(
-                prominent: false,
-                shape: .capsule,
-                reduceMotion: reduceMotion,
-                isSnapshotMode: model.isSnapshotMode
-            )
-            .accessibilityLabel("返回应用启动器")
-            .capiKeyboardBinding("Esc")
+            KeycapBadge(text: "Esc", palette: resolvedPalette, surface: resolvedSurface)
+                .allowsHitTesting(false)
 
             SearchTextField(
                 text: $model.clipboardQuery,
@@ -562,10 +546,11 @@ struct ClipboardHistoryView: View {
                 VStack(alignment: .leading, spacing: 8.z(z)) {
                     ForEach(paths, id: \.self) { path in
                         HStack(alignment: .top, spacing: 8.z(z)) {
-                            Image(systemName: "doc")
-                                .font(.system(size: 12.z(z), weight: .medium))
-                                .foregroundStyle(linkColor)
-                                .padding(.top, 2.z(z))
+                            Image(nsImage: AppIconCache.shared.iconForFile(path: path, size: 22))
+                                .resizable()
+                                .interpolation(.high)
+                                .frame(width: 22.z(z), height: 22.z(z))
+                                .padding(.top, 1.z(z))
                             VStack(alignment: .leading, spacing: 2.z(z)) {
                                 Text(URL(fileURLWithPath: path).lastPathComponent)
                                     .font(.system(size: 12.5.z(z), weight: .medium))
@@ -902,11 +887,18 @@ private struct ClipboardFeedRowView: View {
                 borderTint: borderTint
             )
 
-        case .filePaths:
-            Image(systemName: "folder")
-                .font(.system(size: 12.z(z), weight: .medium))
-                .foregroundStyle(linkTint)
-                .frame(width: 18.z(z), height: 18.z(z))
+        case .filePaths(let paths):
+            if let firstPath = paths.first {
+                Image(nsImage: AppIconCache.shared.iconForFile(path: firstPath, size: 18))
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 18.z(z), height: 18.z(z))
+            } else {
+                Image(systemName: "doc")
+                    .font(.system(size: 12.z(z), weight: .medium))
+                    .foregroundStyle(linkTint)
+                    .frame(width: 18.z(z), height: 18.z(z))
+            }
         }
     }
 

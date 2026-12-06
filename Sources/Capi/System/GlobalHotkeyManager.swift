@@ -7,10 +7,14 @@ import Foundation
 /// and bare-tap `flagsChanged` monitors with `DoubleModifierTapTracker` for modifier double-taps.
 @MainActor
 final class GlobalHotkeyManager {
-    enum Action: UInt32 {
-        case launcher = 1
-        case clipboard = 2
+    enum Action: Hashable {
+        case launcher
+        case clipboard
+        case windowSnap(WindowSnapAction)
     }
+
+    private var carbonIDToAction: [UInt32: Action] = [:]
+    private var nextCarbonID: UInt32 = 100
 
     private final class DoubleModifierDetector {
         let action: Action
@@ -72,6 +76,7 @@ final class GlobalHotkeyManager {
 
     private var onLauncherTriggered: (@MainActor () -> Void)?
     private var onClipboardTriggered: (@MainActor () -> Void)?
+    private var onWindowSnapTriggered: (@MainActor (WindowSnapAction) -> Void)?
     private var isPaused = false
 
     private static let hotKeySignature: OSType = 0x4341_5049 // 'CAPI'
@@ -87,12 +92,19 @@ final class GlobalHotkeyManager {
     func configure(
         launcher: HotkeyBinding,
         clipboard: HotkeyBinding,
+        windowSnapHotkeys: [String: HotkeyBinding] = [:],
         onLauncher: @escaping @MainActor () -> Void,
-        onClipboard: @escaping @MainActor () -> Void
+        onClipboard: @escaping @MainActor () -> Void,
+        onWindowSnap: (@MainActor (WindowSnapAction) -> Void)? = nil
     ) {
         self.onLauncherTriggered = onLauncher
         self.onClipboardTriggered = onClipboard
-        applyBindings(launcher: launcher, clipboard: clipboard)
+        self.onWindowSnapTriggered = onWindowSnap
+        applyBindings(
+            launcher: launcher,
+            clipboard: clipboard,
+            windowSnapHotkeys: windowSnapHotkeys
+        )
     }
 
     func setPaused(_ paused: Bool) {
@@ -112,10 +124,19 @@ final class GlobalHotkeyManager {
         }
     }
 
-    private func applyBindings(launcher: HotkeyBinding, clipboard: HotkeyBinding) {
+    private func applyBindings(
+        launcher: HotkeyBinding,
+        clipboard: HotkeyBinding,
+        windowSnapHotkeys: [String: HotkeyBinding]
+    ) {
         clearAllBindings()
         register(binding: launcher, for: .launcher)
         register(binding: clipboard, for: .clipboard)
+        for snapAction in WindowSnapAction.allCases {
+            if let binding = windowSnapHotkeys[snapAction.rawValue], !binding.isDisabled {
+                register(binding: binding, for: .windowSnap(snapAction))
+            }
+        }
         installFlagsMonitorsIfNeeded()
     }
 
@@ -124,6 +145,8 @@ final class GlobalHotkeyManager {
             UnregisterEventHotKey(ref)
         }
         hotKeyRefs.removeAll()
+        carbonIDToAction.removeAll()
+        nextCarbonID = 100
         doubleTapDetectors.removeAll()
         removeFlagsMonitors()
     }
@@ -133,7 +156,17 @@ final class GlobalHotkeyManager {
         case .disabled:
             return
         case .keyChord(let keyCode, let modifiers):
-            let hotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: action.rawValue)
+            let numericID: UInt32
+            switch action {
+            case .launcher:
+                numericID = 1
+            case .clipboard:
+                numericID = 2
+            case .windowSnap:
+                numericID = nextCarbonID
+                nextCarbonID += 1
+            }
+            let hotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: numericID)
             var hotKeyRef: EventHotKeyRef?
             let status = RegisterEventHotKey(
                 keyCode,
@@ -145,6 +178,7 @@ final class GlobalHotkeyManager {
             )
             if status == noErr, let ref = hotKeyRef {
                 hotKeyRefs[action] = ref
+                carbonIDToAction[numericID] = action
             }
         case .doubleModifier(let tapKey):
             let detector = DoubleModifierDetector(targetKey: tapKey, action: action) { [weak self] in
@@ -212,6 +246,8 @@ final class GlobalHotkeyManager {
             onLauncherTriggered?()
         case .clipboard:
             onClipboardTriggered?()
+        case .windowSnap(let snapAction):
+            onWindowSnapTriggered?(snapAction)
         }
     }
 
@@ -239,7 +275,7 @@ final class GlobalHotkeyManager {
             let manager = Unmanaged<GlobalHotkeyManager>.fromOpaque(userData).takeUnretainedValue()
             let rawID = hotKeyID.id
             MainActor.assumeIsolated {
-                guard !manager.isPaused, let action = Action(rawValue: rawID) else { return }
+                guard !manager.isPaused, let action = manager.carbonIDToAction[rawID] else { return }
                 manager.dispatch(action: action)
             }
             return noErr

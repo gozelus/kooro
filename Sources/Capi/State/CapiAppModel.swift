@@ -1192,11 +1192,14 @@ final class CapiAppModel {
             QuickLookPreviewController.shared.closeIfVisible()
         }
 
-        let ranked = SearchMatcher.rank(
+        var ranked = SearchMatcher.rank(
             items: allLauncherItems,
             query: launcherQuery,
             frecencyStore: frecencyStore
         )
+        if launcherQuery.hasPrefix("窗口 ") {
+            ranked.removeAll { $0.item.builtInCommand == .windowManagement }
+        }
         self.rankedLauncherItems = ranked
         self.launcherSections = buildLauncherSections(from: ranked, query: launcherQuery)
 
@@ -2349,9 +2352,7 @@ final class CapiAppModel {
             case .meeting:
                 let composed = composedLauncherText()
                 if composed.isEmpty {
-                    if isMeetingRecording && !isFinalizingMeeting {
-                        toggleMeetingRecording()
-                    } else if meetingErrorMessage != nil && !isFinalizingMeeting {
+                    if !isFinalizingMeeting {
                         toggleMeetingRecording()
                     }
                 } else {
@@ -2452,21 +2453,7 @@ final class CapiAppModel {
             }
 
         case .windowSnap(let ranked):
-            let outcome = WindowManagerService.shared.perform(ranked.action, on: previousFrontmostApp)
-            switch outcome {
-            case .applied(let message):
-                recordExtensionFrecency("capi.window.\(ranked.action.rawValue)")
-                mascot.impulse(squash: 0.90, nodPitch: 0.22, happyMs: 650)
-                (onDismissPanelRestoringFocus ?? onDismissPanel)?()
-                showTransientStatus(message)
-            case .accessibilityPermissionRequired:
-                PasteService.requestAccessibilityPermission()
-                showTransientStatus("请先在系统设置中授予 Kooro 辅助功能权限")
-            case .noFocusableWindow:
-                showTransientStatus("未找到可调整的前台应用窗口")
-            case .failed(let message):
-                showTransientStatus(message)
-            }
+            performWindowSnapFromLauncher(ranked.action)
 
         case .quicklink(let match):
             if match.item.requiresQueryArgument && match.extractedArgument.isEmpty && !commandModifier {
@@ -2541,6 +2528,60 @@ final class CapiAppModel {
             } else {
                 mascot.impulse(squash: 0.90, nodPitch: 0.25)
                 activateLauncherItem(ranked.item)
+            }
+        }
+    }
+
+    func performWindowSnapFromLauncher(_ action: WindowSnapAction) {
+        let outcome = WindowManagerService.shared.perform(action, on: previousFrontmostApp)
+        handleWindowSnapOutcome(outcome, action: action, dismissPanelOnSuccess: true, showStatusToast: true)
+    }
+
+    func performGlobalWindowSnap(
+        _ action: WindowSnapAction,
+        targetApp: NSRunningApplication?,
+        showStatusToast: Bool
+    ) {
+        let outcome = WindowManagerService.shared.perform(action, on: targetApp)
+        handleWindowSnapOutcome(outcome, action: action, dismissPanelOnSuccess: false, showStatusToast: showStatusToast)
+    }
+
+    func snapRunningApp(bundleIdentifier: String, action: WindowSnapAction) {
+        let outcome = WindowManagerService.shared.snapFrontWindow(
+            ofBundleIdentifier: bundleIdentifier,
+            action: action
+        )
+        handleWindowSnapOutcome(outcome, action: action, dismissPanelOnSuccess: true, showStatusToast: true)
+    }
+
+    private func handleWindowSnapOutcome(
+        _ outcome: WindowSnapExecutionResult,
+        action: WindowSnapAction,
+        dismissPanelOnSuccess: Bool,
+        showStatusToast: Bool
+    ) {
+        switch outcome {
+        case .applied(let message):
+            recordExtensionFrecency("capi.window.\(action.rawValue)")
+            if dismissPanelOnSuccess {
+                mascot.impulse(squash: 0.90, nodPitch: 0.22, happyMs: 650)
+                (onDismissPanelRestoringFocus ?? onDismissPanel)?()
+            }
+            if showStatusToast {
+                showTransientStatus(message)
+            }
+        case .accessibilityPermissionRequired:
+            PasteService.requestAccessibilityPermission()
+            if showStatusToast {
+                showTransientStatus("请先在系统设置中授予 Kooro 辅助功能权限")
+            }
+        case .noFocusableWindow:
+            if showStatusToast {
+                showTransientStatus("未找到可调整的应用窗口")
+            }
+        case .failed(let message):
+            if showStatusToast {
+                showTransientStatus(message)
             }
         }
     }
@@ -2736,6 +2777,12 @@ final class CapiAppModel {
             switch command {
             case .clipboardHistory:
                 enterClipboardHistory()
+            case .windowManagement:
+                launcherStageMode = .idle
+                launcherQuery = "窗口 "
+                selectedLauncherIndex = 0
+                searchFocusTrigger += 1
+                recomputeLauncherResults()
             case .toggleMeeting:
                 launcherQuery = ""
                 launcherStageMode = .meeting
@@ -4552,7 +4599,7 @@ final class CapiAppModel {
                 }
 
             case .fast:
-                if mods == .command && chars == "." && isStreamingInlineAnswer {
+                if mods == .command && chars == "." && (isStreamingInlineAnswer || assistantInlineMode == .answering) {
                     stopInlineAssistantAnswer()
                     return true
                 }
@@ -4874,6 +4921,30 @@ final class CapiAppModel {
                                 ContextualAction(id: "copyPath", title: "复制路径", symbolName: "doc.on.doc", shortcut: "⇧⌘C", isDestructive: false)
                             ]
                             if item.isRunning {
+                                if item.bundleIdentifier != nil {
+                                    let quickSnaps: [(action: WindowSnapAction, title: String)] = [
+                                        (.leftHalf, "窗口：左半屏"),
+                                        (.rightHalf, "窗口：右半屏"),
+                                        (.maximize, "窗口：最大化"),
+                                        (.leftThird, "窗口：左 1/3"),
+                                        (.rightThird, "窗口：右 1/3"),
+                                        (.center, "窗口：居中"),
+                                        (.nextDisplay, "窗口：移至下一显示器"),
+                                        (.restorePrevious, "窗口：恢复原尺寸")
+                                    ]
+                                    for entry in quickSnaps {
+                                        let shortcut = preferences.windowSnapHotkey(for: entry.action).compactLabel
+                                        actions.append(
+                                            ContextualAction(
+                                                id: "winApp:\(entry.action.rawValue)",
+                                                title: entry.title,
+                                                symbolName: entry.action.symbolName,
+                                                shortcut: shortcut,
+                                                isDestructive: false
+                                            )
+                                        )
+                                    }
+                                }
                                 actions.append(
                                     ContextualAction(id: "quit", title: "退出应用", symbolName: "xmark.circle", shortcut: "⌘Q", isDestructive: true)
                                 )
@@ -5072,6 +5143,13 @@ final class CapiAppModel {
                 quitLauncherItem(ranked.item, force: false)
             case (.app(let ranked), "forceQuit"):
                 quitLauncherItem(ranked.item, force: true)
+            case (.app(let ranked), let actionID) where actionID.hasPrefix("winApp:"):
+                let rawAction = String(actionID.dropFirst("winApp:".count))
+                if let snapAction = WindowSnapAction(rawValue: rawAction),
+                   let bundleID = ranked.item.bundleIdentifier
+                {
+                    snapRunningApp(bundleIdentifier: bundleID, action: snapAction)
+                }
             default:
                 break
             }
