@@ -337,15 +337,14 @@ public final class DualStreamAudioMixer: @unchecked Sendable {
         }
 
         var conversionError: NSError?
-        var didProvideInput = false
+        let inputBox = OneShotPCMBufferBox(buffer)
         let status = activeConverter.convert(to: convertedBuffer, error: &conversionError) { _, outStatus in
-            if didProvideInput {
+            guard let next = inputBox.take() else {
                 outStatus.pointee = .noDataNow
                 return nil
             }
-            didProvideInput = true
             outStatus.pointee = .haveData
-            return buffer
+            return next
         }
 
         guard status != .error,
@@ -1724,15 +1723,14 @@ private final class Mono16kChunkReader: @unchecked Sendable {
                     break
                 }
                 var error: NSError?
-                var didSupply = false
+                let inputBox = OneShotPCMBufferBox(inputBuffer)
                 let status = converter.convert(to: converted, error: &error) { _, outStatus in
-                    if didSupply {
+                    guard let next = inputBox.take() else {
                         outStatus.pointee = .noDataNow
                         return nil
                     }
-                    didSupply = true
                     outStatus.pointee = .haveData
-                    return inputBuffer
+                    return next
                 }
                 if status != .error, error == nil, converted.frameLength > 0,
                    let data = converted.floatChannelData?[0]
@@ -1838,5 +1836,23 @@ private final class OfflineSpeechChunkCoordinator: @unchecked Sendable {
             task?.cancel()
         }
         cont.resume(returning: (text: text, firstWordOffset: firstOffset, errorDescription: errorDescription))
+    }
+}
+
+/// Thread-safe one-shot buffer holder for `@Sendable` `AVAudioConverterInputBlock` on macOS 14–15 SDKs.
+private final class OneShotPCMBufferBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer: AVAudioPCMBuffer?
+
+    init(_ buffer: AVAudioPCMBuffer) {
+        self.buffer = buffer
+    }
+
+    func take() -> AVAudioPCMBuffer? {
+        lock.lock()
+        defer { lock.unlock() }
+        let current = buffer
+        buffer = nil
+        return current
     }
 }
