@@ -44,7 +44,9 @@ Sources were checked on 2026-12-06 with `developer.apple.com`-scoped web search.
 | **HIG-PNL** | HIG › Components › Panels (macOS) — `https://developer.apple.com/design/human-interface-guidelines/panels` |
 | **HIG-SET** | HIG › Patterns › Settings — `https://developer.apple.com/design/human-interface-guidelines/settings` |
 | **HIG-NOT** | HIG › Patterns › Notifications — `https://developer.apple.com/design/human-interface-guidelines/notifications` |
+| **HIG-LA** | HIG › Patterns › Live Activities — `https://developer.apple.com/design/human-interface-guidelines/live-activities` |
 | **HIG-SEG** | HIG › Components › Segmented controls — `https://developer.apple.com/design/human-interface-guidelines/segmented-controls` |
+| **API-DI** | WidgetKit `DynamicIsland` / `DynamicIslandExpandedRegion` (`.leading`, `.trailing`, `.center`, `.bottom`, `compactLeading`, `compactTrailing`, `minimal`) — `https://developer.apple.com/documentation/widgetkit/dynamicisland` |
 | **ALG** | Technology overview: *Adopting Liquid Glass* — `https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass` |
 | **ALG-CV** | SwiftUI article: *Applying Liquid Glass to custom views* — `https://developer.apple.com/documentation/swiftui/applying-liquid-glass-to-custom-views` |
 | **W25-219** | WWDC25 Session 219 *Meet Liquid Glass* — `https://developer.apple.com/videos/play/wwdc2025/219/` |
@@ -426,6 +428,15 @@ Apple's WWDC25 Liquid Glass tab-bar and segmented-control motion (`Interactive S
 - **[FINDING]** Stream content nests 3 fill levels (stream card → approval card → command field). Flatten to ≤ 2. ❌
 - Use SF Symbols `chevron.down/up` instead of the text glyphs `▾▴` (needed for M-22).
 
+### 7.8 Live Activities & Dynamic Island (`HIG-LA`, `API-DI`)
+- **Idle dormancy:** When `0` Live Activities are active, the MacBook hardware camera notch MUST remain 100% dormant/invisible (zero permanent todo counters, ambient text, or idle status badges inside the cutout). [APPLE: HIG-LA]
+- **Hardware optical fusion:** Surface fill MUST be pure `#000000` (`RGB(0, 0, 0)`) with **zero outer wireframe border** (`0pt` stroke) and **concave top-edge bezel fillets** blending seamlessly into the top edge on notched displays (falling back to a compact Live Activity pill in the menu bar on un-notched external displays). [APPLE: HIG-LA]
+- **Strict 3 presentations (`API-DI`):**
+  1. `compact` (1 active Live Activity): `compactLeading` (single semantic SF Symbol / brand mark) + `compactTrailing` (single `.monospacedDigit()` live metric), narrow and snug against the camera cutout with **zero extra inner padding** toward the camera so both wings read cohesively as **one unified piece of information**. [APPLE: HIG-LA, API-DI]
+  2. `minimal` (2+ concurrent Live Activities): attached circular/oval indicator + detached circular glyph. [APPLE: HIG-LA, API-DI]
+  3. `expanded` (transiently presented on due todo, meeting completion, or explicit summon): structured strictly into `DynamicIslandExpandedRegion` `.leading`, `.trailing`, `.center` (single glanceable headline + at most 1-line secondary context, `14–16pt` concentric margin), and `.bottom` (at most **2** concentric `Capsule` action pills aligned to the outer radius via `ContainerRelativeShape` / `ConcentricRectangle`). [APPLE: HIG-LA, API-DI]
+- **Forbidden inside Dynamic Island ("Don't Scroll / Not a Mini-App"):** Zero `ScrollView`, `List`, `LazyVStack`, multi-row checklists, square checkboxes, text fields, or inner `Divider` lines slicing across the cutout. Multi-item todo lists and fuzzy memory recall belong exclusively in the `⌥Space` Spotlight Launcher. [APPLE: HIG-LA]
+
 ---
 
 ## 8. Accessibility & contrast gate
@@ -486,6 +497,7 @@ A Phase 2 change set is **ACCEPTED** only when every applicable item passes. Any
 | **G-12** | Swift 6 strict concurrency: `swift test -Xswiftc -warnings-as-errors` & Release build with 0 errors and 0 warnings | `scripts/verify_kooro.sh` + GitHub Actions `.github/workflows/ci.yml` |
 | **G-13** | Settings uses native macOS `TabView(selection:)` + `.tabItem` toolbar tabs and `.formStyle(.grouped)` panes (`HIG-SET`, `§7.6`) | `LiquidGlassComplianceTests.testGateHIGSettings_NativeTabViewAndGroupedForm` |
 | **G-14** | 100% official Apple SF Symbols verified via AppKit `NSImage(systemSymbolName:)` + zero custom hand-drawn `Canvas`/`Path` vector UI icons outside locked `MascotRenderer.swift` | `LiquidGlassComplianceTests.testGateHIGIcons_AllSFSymbolsExistOnMacOSAndZeroHandDrawnViewIcons` |
+| **G-15** | Dynamic Island & Live Activities HIG compliance (`HIG-LA`, `API-DI`): pure `#000000` fill, `0pt` outer border, concave top-edge fillets, strict `compactLeading`/`compactTrailing`/`DynamicIslandExpandedRegion`, max `<= 2` concentric `Capsule` bottom buttons, zero scroll lists/checkboxes/inner dividers across `Sources/Capi/Views/**` & `.private/*island*.html` / `.private/*notch*.html` prototypes | `LiquidGlassComplianceTests.testGateG15_DynamicIslandAndLiveActivitiesHIGCompliance` |
 
 ### 9.2 Visual gates
 
