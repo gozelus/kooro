@@ -1676,6 +1676,10 @@ enum HeadlessRunner {
         // 8. Running App ⌘K Window Management Actions: every ContextualAction must carry a non-empty shortcut
         model.launcherStageMode = .idle
         model.launcherQuery = ""
+        if let firstAppIdx = model.allLauncherItems.firstIndex(where: { !$0.isBuiltIn && $0.bundleIdentifier != nil }) {
+            model.allLauncherItems[firstAppIdx].isRunning = true
+            model.recomputeLauncherResults()
+        }
         RunLoop.current.run(until: Date().addingTimeInterval(0.02))
         var foundRunningApp = false
         for idx in model.visibleLauncherTrayItems.indices {
