@@ -533,14 +533,86 @@ enum HeadlessRunner {
         let ok4 = verifyShadowAndRimPixelGate()
         let ok5 = verifyZeroMouseOnlyAndMouseCoexistenceGate()
         let ok6 = verifySnapshotDeterminismGate()
+        let ok7 = verifyMenuBarShortcutsAndPermissionToastGate()
 
-        guard ok1 && ok2 && ok3 && ok4 && ok5 && ok6 else {
-            fputs("UIUX_GATES_FAILED: typing=\(ok1) modeResize=\(ok2) scroll=\(ok3) rim=\(ok4) zeroMouseOnly=\(ok5) snapDet=\(ok6)\n", stderr)
+        guard ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 else {
+            fputs("UIUX_GATES_FAILED: typing=\(ok1) modeResize=\(ok2) scroll=\(ok3) rim=\(ok4) zeroMouseOnly=\(ok5) snapDet=\(ok6) menuAndToast=\(ok7)\n", stderr)
             return 1
         }
 
         print("UIUX_GATES_ALL_OK")
         return 0
+    }
+
+    private static func verifyMenuBarShortcutsAndPermissionToastGate() -> Bool {
+        let delegate = AppDelegate()
+        let menu = delegate.buildStatusBarContextMenu()
+
+        guard let launcherItem = menu.items.first(where: { $0.title.contains("打开搜索") }),
+              launcherItem.title.contains("(⌘⌘)")
+        else {
+            fputs("UIUX_MENU_SHORTCUT_FAIL: 打开搜索 menu item must advertise (⌘⌘)\n", stderr)
+            return false
+        }
+
+        guard let meetingItem = menu.items.first(where: { $0.title.contains("记会") }),
+              meetingItem.keyEquivalent == "m",
+              meetingItem.keyEquivalentModifierMask.intersection([.control, .command]) == [.control, .command]
+        else {
+            fputs("UIUX_MENU_SHORTCUT_FAIL: 开始记会 menu item must declare ⌃⌘M\n", stderr)
+            return false
+        }
+
+        guard let clipboardItem = menu.items.first(where: { $0.title.contains("剪贴板历史") }),
+              clipboardItem.keyEquivalent == "v",
+              clipboardItem.keyEquivalentModifierMask.intersection([.shift, .command]) == [.shift, .command]
+        else {
+            fputs("UIUX_MENU_SHORTCUT_FAIL: 剪贴板历史 menu item must declare ⇧⌘V\n", stderr)
+            return false
+        }
+
+        guard let snapMenu = menu.items.first(where: { $0.title == "窗口分屏" })?.submenu,
+              snapMenu.items.count == 12
+        else {
+            fputs("UIUX_MENU_SHORTCUT_FAIL: 窗口分屏 submenu must expose 12 preset items\n", stderr)
+            return false
+        }
+
+        for snapItem in snapMenu.items {
+            guard !snapItem.keyEquivalent.isEmpty,
+                  snapItem.keyEquivalentModifierMask.isSuperset(of: [.control, .option])
+            else {
+                fputs("UIUX_MENU_SHORTCUT_FAIL: snap item '\(snapItem.title)' missing ⌃⌥ shortcut hint\n", stderr)
+                return false
+            }
+        }
+
+        guard let settingsItem = menu.items.first(where: { $0.title == "设置…" }),
+              settingsItem.keyEquivalent == ",",
+              let quitItem = menu.items.first(where: { $0.title == "退出 Kooro" }),
+              quitItem.keyEquivalent == "q"
+        else {
+            fputs("UIUX_MENU_SHORTCUT_FAIL: 设置/退出 menu items missing ','/'q' keyEquivalents\n", stderr)
+            return false
+        }
+
+        guard delegate.model.effectiveWindowSnapBinding(for: .leftHalf).compactLabel == "⌃⌥←" else {
+            fputs("UIUX_MENU_SHORTCUT_FAIL: effectiveWindowSnapBinding(.leftHalf) expected ⌃⌥←\n", stderr)
+            return false
+        }
+
+        delegate.model.showTransientStatus("请先在系统设置中开启 Kooro 辅助功能权限", style: .warning)
+        guard delegate.model.statusToastStyle == .warning,
+              delegate.model.statusMessage == "请先在系统设置中开启 Kooro 辅助功能权限"
+        else {
+            fputs("UIUX_MENU_SHORTCUT_FAIL: Accessibility warning toast style failed to set .warning\n", stderr)
+            return false
+        }
+        delegate.model.statusMessage = nil
+        delegate.model.statusToastStyle = .success
+
+        print("UIUX_MENU_AND_TOAST_OK: menu bar shortcuts & warning toast verified")
+        return true
     }
 
     private static func wirePanelSizingCallbacks(panel: LauncherPanel, model: CapiAppModel) {

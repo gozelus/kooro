@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+echo "==> Running Kooro Git pre-commit guard..."
+python3 "$ROOT_DIR/scripts/agent_guard.py" --git-pre-commit
+python3 "$ROOT_DIR/scripts/agent_guard.py" --self-test

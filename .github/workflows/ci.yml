@@ -24,6 +24,11 @@ jobs:
           xcodebuild -version || true
           swift --version
 
+      - name: Run Real-Time Agent Guard Audit & Backtest Self-Tests
+        run: |
+          python3 ./scripts/agent_guard.py --audit-workspace
+          python3 ./scripts/agent_guard.py --self-test
+
       - name: Run Unit & UI/UX Philosophy Gate Tests
         run: swift test -Xswiftc -warnings-as-errors
 

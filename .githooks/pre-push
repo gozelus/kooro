@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+echo "==> Running Kooro Git pre-push gate..."
+python3 "$ROOT_DIR/scripts/agent_guard.py" --audit-workspace
+python3 "$ROOT_DIR/scripts/agent_guard.py" --self-test
+if head -c 1 "$ROOT_DIR/Package.swift" >/dev/null 2>&1; then
+  cd "$ROOT_DIR"
+  swift test -Xswiftc -warnings-as-errors --filter UIUXPhilosophyGateTests
+  swift test -Xswiftc -warnings-as-errors --filter LiquidGlassComplianceTests
+  swift test -Xswiftc -warnings-as-errors --filter TodayFeedbackBacktestTests
+fi
