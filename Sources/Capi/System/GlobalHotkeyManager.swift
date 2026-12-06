@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 import Foundation
 
 /// Registers user-configured global hotkeys using Carbon `RegisterEventHotKey` for chords
-/// and bare-tap `flagsChanged` monitors with `CGEventSource` key-down guards for modifier double-taps.
+/// and bare-tap `flagsChanged` monitors with `DoubleModifierTapTracker` for modifier double-taps.
 @MainActor
 final class GlobalHotkeyManager {
     enum Action: UInt32 {
@@ -13,84 +13,53 @@ final class GlobalHotkeyManager {
     }
 
     private final class DoubleModifierDetector {
-        let targetKey: ModifierTapKey
         let action: Action
         let onTrigger: @MainActor () -> Void
-
-        private var activePressUptime: TimeInterval?
-        private var pressInvalidated = false
-        private var lastValidReleaseUptime: TimeInterval?
-        private var lastHandledEventTimestamp: TimeInterval = -1
-
-        private static let trackedMask: NSEvent.ModifierFlags = [.command, .option, .control, .shift]
-        private static let maxBareTapDuration: TimeInterval = 0.28
-        private static let maxDoubleTapGap: TimeInterval = 0.36
+        private var tracker: DoubleModifierTapTracker
 
         init(targetKey: ModifierTapKey, action: Action, onTrigger: @escaping @MainActor () -> Void) {
-            self.targetKey = targetKey
             self.action = action
             self.onTrigger = onTrigger
+            self.tracker = DoubleModifierTapTracker(targetKey: targetKey)
         }
 
-        private var targetFlag: NSEvent.ModifierFlags {
-            switch targetKey {
-            case .command: return .command
-            case .option: return .option
-            case .control: return .control
-            case .shift: return .shift
-            }
+        @MainActor
+        func reset() {
+            tracker.reset()
+        }
+
+        @MainActor
+        func noteKeyDown(timestamp: TimeInterval) {
+            tracker.noteKeyDown(timestamp: timestamp)
         }
 
         @MainActor
         func handleFlagsChanged(_ event: NSEvent) {
-            if abs(event.timestamp - lastHandledEventTimestamp) < 0.0005 {
-                return
-            }
-            lastHandledEventTimestamp = event.timestamp
-
-            let relevant = event.modifierFlags.intersection(Self.trackedMask)
+            let activeModifiers = Self.hotkeyModifiers(from: event.modifierFlags)
             let now = ProcessInfo.processInfo.systemUptime
+            let dispatchDelay = max(0, now - event.timestamp)
+            let rawSecondsSinceKeyDown = CGEventSource.secondsSinceLastEventType(
+                .combinedSessionState,
+                eventType: .keyDown
+            )
+            let anchoredSecondsSinceKeyDown = max(0, rawSecondsSinceKeyDown - dispatchDelay)
 
-            if relevant == targetFlag {
-                if activePressUptime == nil && !pressInvalidated {
-                    activePressUptime = now
-                }
-            } else if relevant.isEmpty {
-                defer {
-                    activePressUptime = nil
-                    pressInvalidated = false
-                }
-                guard let pressStart = activePressUptime, !pressInvalidated else {
-                    lastValidReleaseUptime = nil
-                    return
-                }
-                let heldDuration = now - pressStart
-                let secondsSinceKeyDown = CGEventSource.secondsSinceLastEventType(
-                    .combinedSessionState,
-                    eventType: .keyDown
-                )
-                let isValidBareTap = heldDuration <= Self.maxBareTapDuration
-                    && secondsSinceKeyDown > (heldDuration + 0.01)
-
-                guard isValidBareTap else {
-                    lastValidReleaseUptime = nil
-                    return
-                }
-
-                if let prevRelease = lastValidReleaseUptime,
-                   (now - prevRelease) <= Self.maxDoubleTapGap
-                {
-                    lastValidReleaseUptime = nil
-                    onTrigger()
-                } else {
-                    lastValidReleaseUptime = now
-                }
-            } else {
-                // Another modifier was pressed alongside the target -> chord, not bare tap.
-                activePressUptime = nil
-                pressInvalidated = true
-                lastValidReleaseUptime = nil
+            if tracker.processFlagsChanged(
+                activeModifiers: activeModifiers,
+                eventTimestamp: event.timestamp,
+                secondsSinceLastKeyDown: anchoredSecondsSinceKeyDown
+            ) {
+                onTrigger()
             }
+        }
+
+        private static func hotkeyModifiers(from flags: NSEvent.ModifierFlags) -> HotkeyModifiers {
+            var result: HotkeyModifiers = []
+            if flags.contains(.command) { result.insert(.command) }
+            if flags.contains(.option) { result.insert(.option) }
+            if flags.contains(.control) { result.insert(.control) }
+            if flags.contains(.shift) { result.insert(.shift) }
+            return result
         }
     }
 
@@ -99,6 +68,7 @@ final class GlobalHotkeyManager {
     private var doubleTapDetectors: [DoubleModifierDetector] = []
     private var globalFlagsMonitor: Any?
     private var localFlagsMonitor: Any?
+    private var localKeyDownMonitor: Any?
 
     private var onLauncherTriggered: (@MainActor () -> Void)?
     private var onClipboardTriggered: (@MainActor () -> Void)?
@@ -127,6 +97,11 @@ final class GlobalHotkeyManager {
 
     func setPaused(_ paused: Bool) {
         isPaused = paused
+        if paused {
+            for detector in doubleTapDetectors {
+                detector.reset()
+            }
+        }
     }
 
     func teardown() {
@@ -194,6 +169,12 @@ final class GlobalHotkeyManager {
             }
             return event
         }
+        localKeyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.handleLocalKeyDown(event)
+            }
+            return event
+        }
     }
 
     private func removeFlagsMonitors() {
@@ -204,6 +185,17 @@ final class GlobalHotkeyManager {
         if let monitor = localFlagsMonitor {
             NSEvent.removeMonitor(monitor)
             localFlagsMonitor = nil
+        }
+        if let monitor = localKeyDownMonitor {
+            NSEvent.removeMonitor(monitor)
+            localKeyDownMonitor = nil
+        }
+    }
+
+    private func handleLocalKeyDown(_ event: NSEvent) {
+        guard !isPaused else { return }
+        for detector in doubleTapDetectors {
+            detector.noteKeyDown(timestamp: event.timestamp)
         }
     }
 

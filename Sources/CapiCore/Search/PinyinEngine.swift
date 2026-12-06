@@ -1,5 +1,6 @@
 import CoreFoundation
 import Foundation
+import os
 
 /// A single searchable phonetic token mapped back to its 0-based character offset in the original string.
 public struct PinyinToken: Equatable, Hashable, Sendable, Codable {
@@ -82,8 +83,13 @@ public enum PinyinEngine {
         "uo", "ui", "uan", "un"
     ]
 
-    /// Builds a complete `PinyinIndex` for `text`.
+    private static let indexCache = OSAllocatedUnfairLock<[String: PinyinIndex]>(initialState: [:])
+
+    /// Builds (or returns cached) `PinyinIndex` for `text`.
     public static func index(for text: String) -> PinyinIndex {
+        if let cached = indexCache.withLock({ $0[text] }) {
+            return cached
+        }
         let chars = Array(text)
         var tokens: [PinyinToken] = []
         tokens.reserveCapacity(chars.count)
@@ -123,7 +129,14 @@ public enum PinyinEngine {
             }
         }
 
-        return PinyinIndex(source: text, tokens: tokens)
+        let built = PinyinIndex(source: text, tokens: tokens)
+        indexCache.withLock { cache in
+            if cache.count >= 4096 {
+                cache.removeAll(keepingCapacity: true)
+            }
+            cache[text] = built
+        }
+        return built
     }
 
     /// Convenience helper returning all extracted syllables for `text`.

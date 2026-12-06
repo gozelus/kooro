@@ -1,25 +1,25 @@
-.PHONY: build test app run install clean
+.PHONY: build test app run install verify clean
 
 CONFIG ?= release
 
 build:
-	swift build -c $(CONFIG)
+	swift build -c $(CONFIG) -Xswiftc -warnings-as-errors
 
 test:
-	swift test
+	swift test -Xswiftc -warnings-as-errors
 
 app:
-	./scripts/build_app.sh $(CONFIG)
+	bash ./scripts/build_kooro.sh $(CONFIG)
 
 run: app
-	@pkill -x Capi 2>/dev/null || true
-	open dist/Capi.app
+	@pkill -x Kooro 2>/dev/null || true
+	open dist/Kooro.app
 
-install: app
-	@pkill -x Capi 2>/dev/null || true
-	rm -rf /Applications/Capi.app
-	cp -R dist/Capi.app /Applications/Capi.app
-	open /Applications/Capi.app
+install:
+	bash ./scripts/build_kooro.sh $(CONFIG) --install
+
+verify:
+	bash ./scripts/verify_kooro.sh
 
 clean:
-	rm -rf .build dist
+	rm -rf .build dist /tmp/kooro-build-stage

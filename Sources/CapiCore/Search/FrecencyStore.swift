@@ -26,12 +26,9 @@ public final class FrecencyStore: Sendable {
 
     private let state: OSAllocatedUnfairLock<[String: FrecencyRecord]>
 
-    /// Default persistence location: `~/Library/Application Support/Capi/frecency.json`.
+    /// Default persistence location: `~/Library/Application Support/Kooro/frecency.json`.
     public static var defaultFileURL: URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
-        return appSupport
-            .appendingPathComponent("Capi", isDirectory: true)
+        KooroStoragePaths.appSupportDirectory
             .appendingPathComponent("frecency.json", isDirectory: false)
     }
 

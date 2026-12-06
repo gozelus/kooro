@@ -190,9 +190,36 @@ final class SearchMatcherAndFrecencyTests: XCTestCase {
         XCTAssertNotNil(SearchMatcher.match(query: "fs", item: larkItem))
         XCTAssertNotNil(SearchMatcher.match(query: "lark", item: larkItem))
 
-        // Built-in commands are present
+        // Built-in commands are present (v0.1 + v0.2)
         XCTAssertTrue(items.contains { $0.builtInCommand == .clipboardHistory })
+        XCTAssertTrue(items.contains { $0.builtInCommand == .toggleMeeting })
+        XCTAssertTrue(items.contains { $0.builtInCommand == .openCockpit })
         XCTAssertTrue(items.contains { $0.builtInCommand == .settings })
+    }
+
+    func testV02BuiltInCommandsMatchChinesePinyinAndEnglishAliases() throws {
+        let builtIns = LauncherItem.builtInItems
+        let meetingCmd = try XCTUnwrap(builtIns.first { $0.builtInCommand == .toggleMeeting })
+        let cockpitCmd = try XCTUnwrap(builtIns.first { $0.builtInCommand == .openCockpit })
+
+        XCTAssertEqual(meetingCmd.displayName, "开始/结束会议录音")
+        XCTAssertEqual(cockpitCmd.displayName, "私人助理驾驶舱")
+
+        // Meeting recorder matches Chinese, Pinyin, and English aliases regardless of host locale
+        for query in ["记会", "会议录音", "开始记会", "结束记会", "jh", "hyly", "Meeting Recorder"] {
+            XCTAssertNotNil(
+                SearchMatcher.match(query: query, item: meetingCmd),
+                "Expected '\(query)' to match .toggleMeeting"
+            )
+        }
+
+        // Cockpit matches Chinese, Pinyin, and English aliases regardless of host locale
+        for query in ["私人助理", "驾驶舱", "待办", "srzl", "jsc", "db", "Agents", "Cockpit"] {
+            XCTAssertNotNil(
+                SearchMatcher.match(query: query, item: cockpitCmd),
+                "Expected '\(query)' to match .openCockpit"
+            )
+        }
     }
 
     func testAppScannerParsesInfoPlistLoctableAndAlternateHanPinyin() throws {

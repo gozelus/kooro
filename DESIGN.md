@@ -104,6 +104,21 @@ components:
     textColor: "{colors.accent-dark}"
     rounded: "{rounded.chip}"
     padding: "4px 10px"
+  cockpit-popover:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.ink-text}"
+    rounded: "{rounded.popover}"
+    width: "368px"
+  approval-card:
+    backgroundColor: "{colors.ink-elevated}"
+    textColor: "{colors.ink-text}"
+    rounded: "{rounded.row}"
+    padding: "10px"
+  assistant-route-row:
+    backgroundColor: "{colors.ink-elevated}"
+    textColor: "{colors.ink-text}"
+    rounded: "{rounded.row}"
+    padding: "8px 10px"
 ---
 
 # Design System: Capi
@@ -129,11 +144,11 @@ Warm monochromatic paper-and-ink steps provide structural hierarchy; mineral pig
 - **Burnt Orange Ink** (`#BC5215` light / `#DA702C` dark): Search caret, matched fuzzy/Pinyin characters, active filter chip label, and Capi brand mark.
 
 ### Secondary
-- **Moss Green** (`#66800B` light / `#879A39` dark): Running-application indicator dot and transient copy/paste confirmation state.
-- **Mineral Cyan** (`#24837B` light / `#3AA99F` dark): URL and file-path indicators in Clipboard History.
+- **Moss Green** (`#66800B` light / `#879A39` dark): Running-application indicator dot, local Coding Plan CLI ready dot, non-destructive `批准执行` button, and transient confirmation states.
+- **Mineral Cyan** (`#24837B` light / `#3AA99F` dark): URL and file-path indicators in Clipboard History, `[对方]` todo ownership tags, memory directory links (`~/.capi/memory/`), and inline note citations.
 - **Cobalt Ink** (`#205EA6` light / `#4385BE` dark): Image item badges in Clipboard History.
-- **Ochre Yellow** (`#AD8301` light / `#D0A215` dark): Pinned clipboard item star indicator.
-- **Vermilion Red** (`#AF3029` light / `#D14D41` dark): Destructive actions only (Delete clipboard item, Clear unpinned history, Quit / Force Quit app).
+- **Ochre Yellow** (`#AD8301` light / `#D0A215` dark): Pinned clipboard item star indicator and agent `待确认` status pill.
+- **Vermilion Red** (`#AF3029` light / `#D14D41` dark): Destructive actions (Delete clipboard item, Clear unpinned history, Quit / Force Quit app, Cancel running task), overdue todo timestamps, and active live meeting recording pill (`[■ 结束记会 14:22]`).
 
 ### Neutral
 - **Light Mode (Paper):** Primary ground Warm Paper (`#FFFCF0`), elevated/selected surface and preview sheet Parchment (`#F2F0E5`), structural hairline borders (`#E6E4D9` / `#DAD8CE`), primary text Deep Ink (`#100F0F`, 18.4:1 contrast), secondary readable text Stone (`#6F6E69`, 5.0:1 contrast), non-essential decorative hairlines (`#B7B5AC`).
@@ -169,7 +184,8 @@ Warm monochromatic paper-and-ink steps provide structural hierarchy; mineral pig
   - **Clipboard History Mode:** Smoothly morphs in place to `468pt` height (52pt search bar + 36pt filter strip + `346pt` split workspace divided `46%` list / `54%` preview + 34pt footer bar).
 - **Screen Placement:** Always opens on the display currently containing the mouse cursor, horizontally centered and anchored at `22%` from the top of the visible screen frame (avoiding menubar collision and multi-monitor jumps).
 - **Spacing Rhythm:** `4pt` micro-gaps, `8pt` list inset and row-to-row rhythm (`2pt` vertical gap between rows), `12pt` internal split-pane padding, `16pt` horizontal search-bar padding.
-- **Settings Window:** Standard resizable macOS window (`520 × 440pt` default, native traffic lights visible) using SwiftUI `.formStyle(.grouped)` with sidebar/tab sections: `通用`、`快捷键`、`外观`、`剪贴板与隐私`.
+- **Settings Window:** Standard resizable macOS window (`520 × 440pt` default, native traffic lights visible) using SwiftUI `.formStyle(.grouped)` with tab sections: `通用与快捷键`、`外观材质`、`剪贴板与隐私`、`助理与记忆`.
+- **Menu Bar Cockpit Popover (v0.2):** Fixed `368pt` width, scrollable interior capped at `520pt` height between a `44pt` top bar and a `36pt` bottom quick bar, ensuring comfortable fit on 13" MacBook displays without clipping.
 
 ## Elevation & Depth
 
@@ -230,6 +246,27 @@ User-configurable hotkey controls in Settings (`呼出启动器` defaulting to `
 - **Resting State:** `SF Mono` badge (`⌘⌘ 双击` or `⇧ ⌘ V`) inside a `6pt`-radius Flexoki surface box (`ink`/`paper` ground, `1pt` `border-strong`), with clear (`⌫` / `×`) support.
 - **Recording State:** `1pt` Burnt Orange border (`#BC5215` light / `#DA702C` dark) + subtle Burnt Orange tint fill, showing `"连按两次修饰键或按下组合键…"` (`Esc` cancels, `⌫` unbinds).
 - **Bindings & Conflict Hints:** Supports modifier double-tap (`⌘⌘`, `⌥⌥`, `⌃⌃`, `⇧⇧`) and standard modifier+key chords, with non-intrusive conflict hints when a chord overlaps macOS input-source switching (`⌃Space` / `⌥Space`).
+
+### Menu Bar Cockpit (`368pt`, v0.2)
+Compact persistent command instrument anchored to the macOS menu bar (`MenuBarCockpitView`), structured in four flat tonal zones with zero interior drop shadows:
+- **Top Bar (`44pt`):** `8pt` Burnt Orange brand mark + `"私人助理"` title → quick dual-stream meeting pill (`[● 开始记会]` at rest; solid Vermilion `[■ 结束记会 14:22]` with `SF Mono` tabular elapsed timer and paired high-contrast Paper/Ink label while recording) → `26 × 26pt` Settings gear button (`accessibilityLabel("打开设置")`). When recording, a `30pt` elevated strip immediately beneath displays the `双轨：麦克风 + 系统声` badge and `REC` indicator.
+- **Coding Plan Strip (`Coding Plan`):** Compact 2-column grid for local Coding Plan CLIs (`Claude`, `Codex`, `Antigravity`, `Gemini`). Each `8pt`-radius tile shows a `6pt` Moss Green (ready) or Ash (missing) dot, status/quota subtitle (`SF Mono` strictly on quota figures), and a clickable Burnt Orange `默认路由` pill with a full `1pt` accent border when active.
+- **Background Agents & Action Approval Card (`Agents`):**
+  - *Running Task:* Prompt summary, harness badge, live `SF Mono` elapsed timer, and a quiet Vermilion `取消` button.
+  - *Action Approval Card:* Flat `elevated` container (`8pt` radius, full `1pt` `border-strong`—never a one-sided accent bar) with an Ochre `待确认` pill, concise diagnosis prose, and nested `ground` command blocks showing each exact shell command in `SF Mono` (`11.5pt`) above three explicit actions: **`批准执行`** (Moss Green fill for safe actions, Burnt Orange for destructive actions, paired with Paper/Ink label >= 4.5:1), **`忽略`**, and **`记住：别碰此项`** (writes the target entity directly into `GUARDRAILS.md`).
+- **Todos & Recent Notes (`待办 & 纪要`):** Top 4 upcoming/overdue items in a grouped tonal container with one-click check circle, `[我]` (Burnt Orange) / `[对方]` (Mineral Cyan) ownership badge, `SF Mono` due time (Vermilion when overdue), click-through source meeting note title, `+30m` `SF Mono` snooze chip, and a header link opening `~/.capi/memory/` in Finder.
+- **Bottom Quick Bar (`36pt`):** Dynamic launcher hotkey keycap + `"呼出指令框"` on the left; Vermilion `"退出 Capi"` on the right.
+
+### Launcher Inline Assistant & Meeting Bar (v0.2)
+Embedded seamlessly inside the `660pt` Root Launcher (`LauncherAssistantCardView`) when natural-language input or meeting keywords (`记会` / `录音`) are detected:
+- **Route Choice Rows (`46pt` height, `8pt` radius):** Matches `LauncherRowView` geometry exactly (full tonal fill + full `1pt` border when selected). Row 1 (`↵`): **后台交给 `<Harness>` 排查（面板立即收起，查完汇报）**; Row 2 (`⌘↵`): **面板内直接速答（检索本地记忆与会议纪要）**.
+- **Inline Memory Answer Card:** Flat `elevated` sheet (`10pt` radius, `1pt` `border-strong`) rendering concise Markdown answers with selectable text, clickable source meeting note citation chips (`SF Mono` dates), a one-click `复制` button, and a bottom escalation row to hand off deeper work to `<Harness>`.
+
+### Assistant & Memory Settings Tab (`助理与记忆`, v0.2)
+Matches `SettingsView` grouped Flexoki layout in both interactive `.formStyle(.grouped)` and headless `isSnapshotMode`:
+- **Default Coding Harness Slots:** Lists detected local CLIs (`claude`, `codex`, `agy`, `gemini`) with `SF Mono` executable paths, one-click `设为默认` / `默认路由` selection, and a manual refresh trigger.
+- **Permanent Guardrails (`GUARDRAILS.md`):** Inline `SF Mono` (`12pt`) `TextEditor` inside a `ground`-filled `8pt`-radius frame (`.scrollContentBackground(.hidden)`), paired with helper copy explaining that rules are injected on every dispatch regardless of model.
+- **Ephemeral TTL Space Reclamation:** Pickers for `.m4a` audio auto-expiration (`1/3/7[default]/14/30 天`) and raw transcript/task-log expiration (`7/30[default]/90 天`, noting pinned items and `GUARDRAILS.md` never expire), macOS Reminders sync toggle (`同步会议待办至 macOS「提醒事项」`), live `SF Mono` disk footprint readout (`当前占用 12.4 MB · 录音 11.8 MB · 记忆文本 0.6 MB`), and an **`立即清理过期文件`** trigger.
 
 ## Do's and Don'ts
 

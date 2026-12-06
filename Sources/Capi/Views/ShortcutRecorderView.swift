@@ -8,7 +8,11 @@ struct ShortcutRecorderView: View {
     let title: String
     @Binding var binding: HotkeyBinding
     let palette: FlexokiPalette
+    var isSnapshotMode: Bool = false
     var onRecordingStateChanged: ((Bool) -> Void)?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     @State private var isRecording = false
     @State private var eventMonitor: Any?
@@ -18,7 +22,10 @@ struct ShortcutRecorderView: View {
     @State private var lastSingleReleaseKey: ModifierTapKey?
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 5) {
+        let increaseContrast = (colorSchemeContrast == .increased)
+        let resolvedPalette = palette.resolved(increaseContrast: increaseContrast)
+
+        VStack(alignment: .trailing, spacing: 6) {
             HStack(spacing: 6) {
                 Button {
                     if isRecording {
@@ -27,22 +34,38 @@ struct ShortcutRecorderView: View {
                         startRecording()
                     }
                 } label: {
-                    Text(isRecording ? "连按两次修饰键或按下组合键…" : binding.displayLabel)
-                        .font(.system(size: isRecording ? 11.5 : 12, weight: .medium, design: isRecording ? .default : .monospaced))
-                        .foregroundStyle(isRecording ? palette.accent : (binding.isDisabled ? palette.textSecondary : palette.textPrimary))
-                        .padding(.horizontal, 10)
-                        .frame(minWidth: 112, minHeight: 28)
-                        .background {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isRecording ? palette.accent.opacity(palette.isDark ? 0.14 : 0.08) : palette.ground)
+                    HStack(spacing: 6) {
+                        if isRecording {
+                            Image(systemName: "record.circle")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(Color(nsColor: .systemRed))
+                                .symbolEffect(
+                                    .pulse,
+                                    options: .repeating,
+                                    isActive: !reduceMotion && !isSnapshotMode
+                                )
+                                .accessibilityHidden(true)
                         }
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(isRecording ? palette.accent : palette.borderStrong, lineWidth: 1)
-                        }
+
+                        Text(isRecording ? "按下组合键或连按修饰键…" : binding.displayLabel)
+                            .font(.system(size: 12, weight: .medium, design: .monospaced))
+                            .lineLimit(1)
+                            .foregroundStyle(
+                                isRecording
+                                    ? Color.accentColor
+                                    : (binding.isDisabled ? resolvedPalette.textSecondary : resolvedPalette.textPrimary)
+                            )
+                            .contentTransition(.opacity)
+                    }
+                    .frame(minWidth: 140, minHeight: 22)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("录制\(title)快捷键，当前为\(binding.displayLabel)")
+                .capiSystemButton(
+                    prominent: false,
+                    tintKind: isRecording ? .accent : .neutral,
+                    isSnapshotMode: isSnapshotMode
+                )
+                .accessibilityLabel("录制\(title)快捷键")
+                .accessibilityValue(isRecording ? "正在录制快捷键" : binding.displayLabel)
 
                 if !binding.isDisabled && !isRecording {
                     Button {
@@ -50,24 +73,46 @@ struct ShortcutRecorderView: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 13))
-                            .foregroundStyle(palette.textSecondary)
-                            .frame(width: 22, height: 22)
+                            .foregroundStyle(resolvedPalette.textSecondary)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .help("清除\(title)快捷键")
                     .accessibilityLabel("清除\(title)快捷键")
+                    .transition(CapiMotion.popTransition(reduceMotion: reduceMotion, scale: 0.85))
                 }
             }
+            .animation(
+                CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: isSnapshotMode),
+                value: isRecording
+            )
+            .animation(
+                CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: isSnapshotMode),
+                value: binding.isDisabled
+            )
 
             if binding.conflictsWithInputSourceSwitch {
                 HStack(spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 11, weight: .semibold))
+                        .symbolRenderingMode(.multicolor)
+                        .symbolEffect(
+                            .bounce,
+                            value: (reduceMotion || isSnapshotMode) ? false : binding.conflictsWithInputSourceSwitch
+                        )
+                        .accessibilityHidden(true)
                     Text("可能与 macOS 切换输入法快捷键冲突")
                         .font(.system(size: 11, weight: .regular))
                 }
-                .foregroundStyle(palette.pinned)
+                .foregroundStyle(resolvedPalette.pinned)
+                .transition(CapiMotion.revealTransition(reduceMotion: reduceMotion, edge: .top))
             }
         }
+        .animation(
+            CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: isSnapshotMode),
+            value: binding.conflictsWithInputSourceSwitch
+        )
         .onDisappear {
             stopRecording()
         }
@@ -80,6 +125,17 @@ struct ShortcutRecorderView: View {
         lastSingleReleaseTime = nil
         lastSingleReleaseKey = nil
         onRecordingStateChanged?(true)
+
+        if !isSnapshotMode, let app = NSApp {
+            NSAccessibility.post(
+                element: app,
+                notification: .announcementRequested,
+                userInfo: [
+                    .announcement: "正在录制快捷键，\(title)",
+                    .priority: NSAccessibilityPriorityLevel.high.rawValue
+                ]
+            )
+        }
 
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
             handleRecordedEvent(event)

@@ -8,7 +8,7 @@ on:
 
 jobs:
   build-and-test:
-    name: Build, Test & Package (macOS)
+    name: Build, Test & UIUX Gate (macOS)
     runs-on: macos-15
 
     steps:
@@ -24,11 +24,14 @@ jobs:
           xcodebuild -version || true
           swift --version
 
-      - name: Run unit tests
+      - name: Run Unit & UI/UX Philosophy Gate Tests
         run: swift test -Xswiftc -warnings-as-errors
 
-      - name: Build release binary
-        run: swift build -c release -Xswiftc -warnings-as-errors
+      - name: Build & Codesign Kooro.app (Release)
+        run: bash ./scripts/build_kooro.sh release
 
-      - name: Package & codesign Capi.app
-        run: ./scripts/build_app.sh release
+      - name: Run Core Smoke Test
+        run: /tmp/kooro-build-stage/Kooro.app/Contents/MacOS/Kooro --smoke-test
+
+      - name: Run Runtime UI/UX, Top-Pin Motion, Rim & Scroll Performance Gates
+        run: /tmp/kooro-build-stage/Kooro.app/Contents/MacOS/Kooro --verify-uiux-gates

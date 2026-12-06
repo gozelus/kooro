@@ -197,6 +197,75 @@ final class ClipboardTests: XCTestCase {
         XCTAssertEqual(fileMatches.first?.id, e2.id)
     }
 
+    func testDisplaySummaryCollapsesWhitespaceAndBoundsLongText() {
+        let multiline = "\n\n   first line\r\nsecond\tline  \n"
+        let shortEntry = ClipboardEntry(
+            content: .text(multiline),
+            plainTextSearchable: multiline,
+            characterCount: multiline.count
+        )
+        XCTAssertEqual(shortEntry.displaySummary, "first line second line")
+
+        let hugePayload = "   \n" + String(repeating: "abcde\t12345\n", count: 4_200)
+        XCTAssertGreaterThan(hugePayload.count, 50_000)
+        let hugeEntry = ClipboardEntry(
+            content: .text(hugePayload),
+            plainTextSearchable: hugePayload,
+            characterCount: hugePayload.count
+        )
+        XCTAssertLessThanOrEqual(hugeEntry.displaySummary.count, 240)
+        XCTAssertFalse(hugeEntry.displaySummary.contains("\n"))
+        XCTAssertFalse(hugeEntry.displaySummary.contains("\t"))
+        XCTAssertEqual(hugeEntry.plainTextSearchable.count, hugePayload.count)
+        if case .text(let storedText) = hugeEntry.content {
+            XCTAssertEqual(storedText.count, hugePayload.count)
+        } else {
+            XCTFail("Expected .text content")
+        }
+    }
+
+    func testComposerPastedChipExtractionAndPromptComposition() {
+        let xURL = "https://x.com/dotey/status/2129132435556241641?a=sABktF02Sp4KEto8Gq4&s=46"
+        let urlResult = ComposerPastedChip.evaluatePaste(xURL)
+        XCTAssertEqual(urlResult?.chips.count, 1)
+        XCTAssertEqual(
+            urlResult?.chips.first?.kind,
+            .url(host: "x.com", compactPath: "/dotey/status/2129132435556…")
+        )
+        XCTAssertEqual(urlResult?.chips.first?.rawText, xURL)
+        XCTAssertEqual(urlResult?.inlineRemainder, "")
+
+        let mixed = "帮我总结 \(xURL)"
+        let mixedResult = ComposerPastedChip.evaluatePaste(mixed)
+        XCTAssertEqual(mixedResult?.chips.count, 1)
+        XCTAssertEqual(mixedResult?.chips.first?.rawText, xURL)
+        XCTAssertEqual(mixedResult?.inlineRemainder, "帮我总结")
+
+        let tenLines = (1...10).map { "log line \($0): sample output" }.joined(separator: "\n")
+        let snippetResult = ComposerPastedChip.evaluatePaste(tenLines)
+        XCTAssertEqual(snippetResult?.chips.count, 1)
+        if case .textSnippet(_, let badge) = snippetResult?.chips.first?.kind {
+            XCTAssertEqual(badge, "10 行")
+        } else {
+            XCTFail("Expected textSnippet chip for 10-line log")
+        }
+        XCTAssertEqual(snippetResult?.chips.first?.rawText, tenLines)
+        XCTAssertEqual(snippetResult?.inlineRemainder, "")
+
+        XCTAssertNil(ComposerPastedChip.evaluatePaste("Visual Studio Code"))
+        XCTAssertNil(ComposerPastedChip.evaluatePaste("https://swift.org"))
+
+        let composed = ComposerPastedChip.composePrompt(
+            chips: urlResult?.chips ?? [],
+            text: "  帮我提炼核心结论  "
+        )
+        XCTAssertEqual(composed, "帮我提炼核心结论\n\n\(xURL)")
+        XCTAssertEqual(
+            ComposerPastedChip.composePrompt(chips: urlResult?.chips ?? [], text: ""),
+            xURL
+        )
+    }
+
     // MARK: - Helper
 
     private func makeTestPNG(width: Int, height: Int, r: UInt8, g: UInt8, b: UInt8) throws -> Data {

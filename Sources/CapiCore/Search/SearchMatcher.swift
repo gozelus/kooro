@@ -45,7 +45,8 @@ public enum SearchMatcher {
         displayName: String,
         alternateNames: [String] = [],
         pinyinIndex: PinyinIndex? = nil,
-        alternatePinyinIndices: [PinyinIndex?]? = nil
+        alternatePinyinIndices: [PinyinIndex?]? = nil,
+        allowFuzzy: Bool = true
     ) -> SearchMatchResult? {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedQuery.isEmpty else { return nil }
@@ -91,7 +92,8 @@ public enum SearchMatcher {
             if let altMatch = matchSingleTextWithoutAlternates(
                 query: trimmedQuery,
                 text: trimmedAlt,
-                pinyinIndex: precomputedAltIndex
+                pinyinIndex: precomputedAltIndex,
+                allowFuzzy: allowFuzzy
             ) {
                 let scaled = SearchMatchResult(
                     score: altMatch.score * 0.94,
@@ -104,7 +106,9 @@ public enum SearchMatcher {
         }
 
         // 5. Subsequence fuzzy fallback on displayName
-        consider(matchFuzzySubsequence(query: trimmedQuery, in: displayName))
+        if allowFuzzy {
+            consider(matchFuzzySubsequence(query: trimmedQuery, in: displayName))
+        }
 
         return best
     }
@@ -114,7 +118,8 @@ public enum SearchMatcher {
     private static func matchSingleTextWithoutAlternates(
         query: String,
         text: String,
-        pinyinIndex: PinyinIndex?
+        pinyinIndex: PinyinIndex?,
+        allowFuzzy: Bool
     ) -> SearchMatchResult? {
         var best: SearchMatchResult?
         func consider(_ candidate: SearchMatchResult?) {
@@ -128,7 +133,9 @@ public enum SearchMatcher {
         if let pinyinIndex, pinyinIndex.hasHanCharacters {
             consider(matchPinyin(query: query, pinyinIndex: pinyinIndex))
         }
-        consider(matchFuzzySubsequence(query: query, in: text))
+        if allowFuzzy {
+            consider(matchFuzzySubsequence(query: query, in: text))
+        }
         return best
     }
 

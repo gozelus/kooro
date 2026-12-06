@@ -23,13 +23,9 @@ public final class ClipboardStore: Sendable {
 
     private let state: OSAllocatedUnfairLock<InternalState>
 
-    /// Default persistence location: `~/Library/Application Support/Capi/Clipboard/`.
+    /// Default persistence location: `~/Library/Application Support/Kooro/Clipboard/`.
     public static var defaultStorageDirectory: URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Application Support", isDirectory: true)
-        return appSupport
-            .appendingPathComponent("Capi", isDirectory: true)
+        KooroStoragePaths.appSupportDirectory
             .appendingPathComponent("Clipboard", isDirectory: true)
     }
 

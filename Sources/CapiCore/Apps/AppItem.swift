@@ -3,14 +3,20 @@ import Foundation
 /// Built-in Capi commands surfaced directly in the launcher alongside macOS applications.
 public enum BuiltInCommand: String, CaseIterable, Codable, Hashable, Sendable {
     case clipboardHistory = "capi.builtin.clipboard-history"
+    case toggleMeeting = "capi.builtin.toggle-meeting"
+    case openCockpit = "capi.builtin.open-cockpit"
     case settings = "capi.builtin.settings"
 
     public var displayName: String {
         switch self {
         case .clipboardHistory:
             return "剪贴板历史"
+        case .toggleMeeting:
+            return "开始/结束会议录音"
+        case .openCockpit:
+            return "私人助理驾驶舱"
         case .settings:
-            return "Capi 设置"
+            return "Kooro 设置"
         }
     }
 
@@ -18,8 +24,12 @@ public enum BuiltInCommand: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .clipboardHistory:
             return ["Clipboard History", "Clipboard", "Pasteboard", "剪贴板"]
+        case .toggleMeeting:
+            return ["记会", "会议录音", "开始记会", "结束记会", "Meeting Recorder"]
+        case .openCockpit:
+            return ["私人助理", "驾驶舱", "待办", "Agents", "Cockpit"]
         case .settings:
-            return ["Capi Settings", "Settings", "Preferences", "设置", "偏好设置"]
+            return ["Kooro Settings", "Capi Settings", "Settings", "Preferences", "设置", "偏好设置"]
         }
     }
 
@@ -27,6 +37,10 @@ public enum BuiltInCommand: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .clipboardHistory:
             return "doc.on.clipboard"
+        case .toggleMeeting:
+            return "record.circle"
+        case .openCockpit:
+            return "rectangle.3.group"
         case .settings:
             return "gearshape"
         }
@@ -117,7 +131,7 @@ public struct LauncherItem: Identifiable, Equatable, Hashable, Sendable {
         isBuiltIn ? "内建" : "应用"
     }
 
-    /// Standard built-in Capi launcher items (`剪贴板历史` and `Capi 设置`).
+    /// Standard built-in Capi launcher items (`剪贴板历史`, `开始/结束会议录音`, `私人助理驾驶舱`, and `Capi 设置`).
     public static var builtInItems: [LauncherItem] {
         BuiltInCommand.allCases.map { command in
             LauncherItem(

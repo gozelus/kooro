@@ -27,6 +27,7 @@ let package = Package(
         .executableTarget(
             name: "Capi",
             dependencies: ["CapiCore"],
+            exclude: ["Theme/LIQUID_GLASS_HIG_STANDARD.md"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

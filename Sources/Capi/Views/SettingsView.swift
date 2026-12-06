@@ -1,10 +1,14 @@
+import AppKit
 import CapiCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum SettingsTab: String, CaseIterable, Identifiable {
     case generalAndHotkeys
     case appearance
     case clipboardAndPrivacy
+    case extensions
+    case assistant
 
     var id: String { rawValue }
 
@@ -13,6 +17,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .generalAndHotkeys: return "通用与快捷键"
         case .appearance: return "外观材质"
         case .clipboardAndPrivacy: return "剪贴板与隐私"
+        case .extensions: return "效率扩展"
+        case .assistant: return "助理与记忆"
         }
     }
 
@@ -21,18 +27,52 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .generalAndHotkeys: return "command"
         case .appearance: return "paintbrush"
         case .clipboardAndPrivacy: return "lock.shield"
+        case .extensions: return "square.grid.2x2"
+        case .assistant: return "cpu"
         }
     }
 }
 
-/// Native macOS Settings window (`540 × 440pt` default, resizable) using `.formStyle(.grouped)`.
+/// Native macOS Settings window (`620 × 540pt` default, resizable) using `.formStyle(.grouped)`.
+/// Supports single-pane hosting inside `NSTabViewController` (`rendersSinglePaneOnly == true`),
+/// native SwiftUI `TabView` standalone mode, and deterministic `isSnapshotMode` rendering.
 struct SettingsView: View {
     @Bindable var model: CapiAppModel
     var onRecordingHotkey: ((Bool) -> Void)?
     var forcedColorScheme: ColorScheme?
-    @State private var selectedTab: SettingsTab = .generalAndHotkeys
+    var assistantStateOverride: AssistantSettingsState?
+    let rendersSinglePaneOnly: Bool
+
+    @State private var selectedTab: SettingsTab
+    @State private var permissionRefreshTick: Int = 0
     @State private var newExcludedBundleID: String = ""
+    @State private var newQuicklinkTitle: String = ""
+    @State private var newQuicklinkKeyword: String = ""
+    @State private var newQuicklinkURL: String = ""
+    @State private var newSnippetTitle: String = ""
+    @State private var newSnippetKeyword: String = ""
+    @State private var newSnippetContent: String = ""
+
     @Environment(\.colorScheme) private var systemColorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    init(
+        model: CapiAppModel,
+        onRecordingHotkey: ((Bool) -> Void)? = nil,
+        forcedColorScheme: ColorScheme? = nil,
+        initialTab: SettingsTab = .generalAndHotkeys,
+        assistantStateOverride: AssistantSettingsState? = nil,
+        rendersSinglePaneOnly: Bool = false
+    ) {
+        self.model = model
+        self.onRecordingHotkey = onRecordingHotkey
+        self.forcedColorScheme = forcedColorScheme
+        self.assistantStateOverride = assistantStateOverride
+        self.rendersSinglePaneOnly = rendersSinglePaneOnly
+        _selectedTab = State(initialValue: initialTab)
+    }
 
     private var effectiveColorScheme: ColorScheme {
         if let forcedColorScheme { return forcedColorScheme }
@@ -43,82 +83,117 @@ struct SettingsView: View {
         }
     }
 
+    private var increaseContrast: Bool {
+        colorSchemeContrast == .increased
+    }
+
     private var palette: FlexokiPalette {
-        effectiveColorScheme == .dark ? .dark : .light
+        let base: FlexokiPalette = (effectiveColorScheme == .dark) ? .dark : .light
+        return base.resolved(increaseContrast: increaseContrast)
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            tabBar
+        Group {
+            if rendersSinglePaneOnly {
+                paneContent(for: selectedTab)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(model.isSnapshotMode ? palette.ground : Color.clear)
+            } else if model.isSnapshotMode {
+                VStack(spacing: 0) {
+                    snapshotTabStrip
 
-            Rectangle()
-                .fill(palette.border)
-                .frame(height: 1)
+                    Rectangle()
+                        .fill(palette.border)
+                        .frame(height: 1)
 
-            Group {
-                switch selectedTab {
-                case .generalAndHotkeys:
-                    generalAndHotkeysTab
-                case .appearance:
-                    appearanceTab
-                case .clipboardAndPrivacy:
-                    clipboardAndPrivacyTab
+                    paneContent(for: selectedTab)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .background(palette.ground)
+                .frame(minWidth: 620, idealWidth: 660, minHeight: 480, idealHeight: 560)
+            } else {
+                TabView(selection: $selectedTab) {
+                    ForEach(SettingsTab.allCases) { tab in
+                        paneContent(for: tab)
+                            .tabItem {
+                                Label(tab.title, systemImage: tab.symbolName)
+                            }
+                            .tag(tab)
+                    }
+                }
+                .frame(minWidth: 620, idealWidth: 660, minHeight: 480, idealHeight: 560)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(palette.ground)
-        .frame(minWidth: 520, idealWidth: 540, minHeight: 420, idealHeight: 440)
+        .environment(\.colorScheme, effectiveColorScheme)
         .preferredColorScheme(effectiveColorScheme)
+        .transaction { transaction in
+            if model.isSnapshotMode {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        }
         .onAppear {
             model.refreshSystemPermissions()
+            model.refreshAssistantSettingsData()
         }
     }
 
-    private var tabBar: some View {
+    @ViewBuilder
+    private func paneContent(for tab: SettingsTab) -> some View {
+        switch tab {
+        case .generalAndHotkeys:
+            generalAndHotkeysTab
+        case .appearance:
+            appearanceTab
+        case .clipboardAndPrivacy:
+            clipboardAndPrivacyTab
+        case .extensions:
+            extensionsTab
+        case .assistant:
+            AssistantSettingsTabView(
+                state: assistantStateOverride ?? model.assistantSettingsState,
+                palette: palette,
+                callbacks: model.assistantSettingsCallbacks,
+                isSnapshotMode: model.isSnapshotMode
+            )
+        }
+    }
+
+    /// Clean single-line snapshot tab strip matching native preference toolbar proportions (no brand chip, no wrap).
+    private var snapshotTabStrip: some View {
         HStack(spacing: 6) {
             ForEach(SettingsTab.allCases) { tab in
                 let isActive = selectedTab == tab
-                Button {
-                    selectedTab = tab
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: tab.symbolName)
-                            .font(.system(size: 12, weight: .medium))
-                        Text(tab.title)
-                            .font(.system(size: 12.5, weight: isActive ? .semibold : .medium))
-                    }
-                    .foregroundStyle(isActive ? palette.accent : palette.textSecondary)
-                    .padding(.horizontal, 12)
-                    .frame(height: 30)
-                    .background {
-                        if isActive {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(palette.elevated)
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .strokeBorder(palette.borderStrong, lineWidth: 1)
-                                }
-                        }
+                HStack(spacing: 5) {
+                    Image(systemName: tab.symbolName)
+                        .font(.system(size: 12, weight: .medium))
+                    Text(tab.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .foregroundStyle(isActive ? Color.accentColor : palette.textSecondary)
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background {
+                    if isActive {
+                        Capsule(style: .continuous)
+                            .fill(palette.elevated)
+                            .overlay {
+                                Capsule(style: .continuous)
+                                    .strokeBorder(
+                                        increaseContrast ? palette.borderStrong : palette.border,
+                                        lineWidth: 1
+                                    )
+                            }
                     }
                 }
-                .buttonStyle(.plain)
-            }
-
-            Spacer(minLength: 8)
-
-            HStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(palette.accent)
-                    .frame(width: 7, height: 7)
-                Text("Capi")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(palette.textSecondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .center)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(palette.elevated)
+        .background(palette.ground)
     }
 
     // MARK: - Tab 1: 通用与快捷键
@@ -148,7 +223,7 @@ struct SettingsView: View {
                     }
                     Divider().overlay(palette.border)
                     HStack {
-                        Text("登录 macOS 时自动启动 Capi")
+                        Text("登录 macOS 时自动启动 Kooro")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(palette.textPrimary)
                         Spacer()
@@ -156,6 +231,26 @@ struct SettingsView: View {
                     }
                     Divider().overlay(palette.border)
                     accessibilityRow
+                }
+
+                snapshotGroupedCard(title: "软件更新") {
+                    updateSummaryRow
+                    Divider().overlay(palette.border)
+                    HStack {
+                        Text("自动检查 GitHub Releases 新版本")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(palette.textPrimary)
+                        Spacer()
+                        snapshotSwitchPill(isOn: model.preferences.automaticallyChecksForUpdates)
+                    }
+                    Divider().overlay(palette.border)
+                    HStack {
+                        Text("后台自动下载并校验更新包")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(palette.textPrimary)
+                        Spacer()
+                        snapshotSwitchPill(isOn: model.preferences.automaticallyDownloadsUpdates)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -174,7 +269,7 @@ struct SettingsView: View {
                                 $0.clipboardHotkey = .defaultClipboard
                             }
                         }
-                        .controlSize(.small)
+                        .capiSystemButton(isSnapshotMode: model.isSnapshotMode)
                     }
                 }
 
@@ -185,10 +280,9 @@ struct SettingsView: View {
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("按 ↵ 自动粘贴到当前应用")
-                                .foregroundStyle(palette.textPrimary)
                             Text("关闭时仅写入系统剪贴板（按 ⌘↵ 始终仅复制）")
                                 .font(.system(size: 11.5))
-                                .foregroundStyle(palette.textSecondary)
+                                .foregroundStyle(.secondary)
                         }
                     }
 
@@ -196,16 +290,216 @@ struct SettingsView: View {
                         get: { model.isLaunchAtLoginEnabled },
                         set: { value in model.setLaunchAtLogin(value) }
                     )) {
-                        Text("登录 macOS 时自动启动 Capi")
-                            .foregroundStyle(palette.textPrimary)
+                        Text("登录 macOS 时自动启动 Kooro")
                     }
 
                     accessibilityRow
                 }
+
+                Section("软件更新") {
+                    updateSummaryRow
+
+                    if case .downloading(_, let progress) = model.updateStatus {
+                        ProgressView(value: progress)
+                            .progressViewStyle(.linear)
+                            .transition(CapiMotion.revealTransition(reduceMotion: reduceMotion, edge: .top))
+                    }
+
+                    if let releaseInfo = model.updateStatus.releaseInfo {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("\(releaseInfo.tagName) 更新说明")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                let linkButton = Button("在 GitHub 中查看") {
+                                    NSWorkspace.shared.open(releaseInfo.htmlURL)
+                                }
+                                .font(.system(size: 11.5))
+                                if model.isSnapshotMode {
+                                    linkButton
+                                        .buttonStyle(.plain)
+                                        .foregroundStyle(Color.accentColor)
+                                } else {
+                                    linkButton
+                                        .buttonStyle(.link)
+                                }
+                            }
+
+                            if !releaseInfo.notesMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                ScrollView {
+                                    Text(releaseInfo.notesMarkdown)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .textSelection(.enabled)
+                                }
+                                .frame(maxHeight: 96)
+                                .padding(8)
+                                .background {
+                                    concentricInnerShape(minimum: 4, fallbackRadius: 6)
+                                        .fill(Color(nsColor: .quaternarySystemFill))
+                                }
+                            }
+                        }
+                        .transition(CapiMotion.revealTransition(reduceMotion: reduceMotion, edge: .top))
+                    }
+
+                    Toggle(isOn: Binding(
+                        get: { model.preferences.automaticallyChecksForUpdates },
+                        set: { value in model.updatePreferences { $0.automaticallyChecksForUpdates = value } }
+                    )) {
+                        Text("启动后自动检查 GitHub Releases 新版本")
+                    }
+
+                    Toggle(isOn: Binding(
+                        get: { model.preferences.automaticallyDownloadsUpdates },
+                        set: { value in model.updatePreferences { $0.automaticallyDownloadsUpdates = value } }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("后台自动下载并校验更新包")
+                            Text("下载校验完成后将在启动器托盘与菜单栏提示重启安装")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .animation(
+                    CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+                    value: model.updateStatus
+                )
             }
             .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
         }
+    }
+
+    private var updateSummaryRow: some View {
+        let currentVer = AppUpdateService.currentAppVersion()
+        return HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("当前版本 v\(currentVer)")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(model.isSnapshotMode ? palette.textPrimary : .primary)
+
+                updateStatusSubtitleView(currentVersion: currentVer)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(updateStatusColor)
+                    .lineLimit(2)
+                    .contentTransition(.opacity)
+            }
+
+            Spacer(minLength: 8)
+
+            updateActionButton
+        }
+        .animation(
+            CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+            value: model.updateStatus
+        )
+    }
+
+    private var updateStatusColor: Color {
+        switch model.updateStatus {
+        case .failed:
+            return palette.danger
+        case .readyToInstall, .updateAvailable:
+            return Color.accentColor
+        default:
+            return model.isSnapshotMode ? palette.textSecondary : .secondary
+        }
+    }
+
+    @ViewBuilder
+    private func updateStatusSubtitleView(currentVersion: String) -> some View {
+        switch model.updateStatus {
+        case .idle:
+            Text("通过 GitHub Releases (gozelus/kooro) 检查原生签名 ZIP 更新包")
+        case .checking:
+            HStack(spacing: 6) {
+                if !model.isSnapshotMode {
+                    ProgressView()
+                        .controlSize(.mini)
+                }
+                Text("正在查询最新版本…")
+            }
+        case .upToDate(let current, _):
+            Text("已是最新版本 (v\(current))")
+        case .updateAvailable(let info):
+            Text("发现新版本 \(info.tagName)：\(info.title)")
+        case .downloading(let info, let progress):
+            HStack(spacing: 4) {
+                Text("正在下载 \(info.tagName)…")
+                Text(progress, format: .percent.precision(.fractionLength(0)))
+                    .monospacedDigit()
+                    .contentTransition(
+                        reduceMotion || model.isSnapshotMode
+                            ? .opacity
+                            : .numericText(value: progress)
+                    )
+            }
+        case .readyToInstall(let info, _):
+            Text("新版本 \(info.tagName) 已下载并完成代码签名校验，随时可重启安装")
+        case .installing(let info):
+            Text("正在安全替换应用并重启至 \(info.tagName)…")
+        case .failed(let message):
+            Text(message)
+        }
+    }
+
+    @ViewBuilder
+    private var updateActionButton: some View {
+        switch model.updateStatus {
+        case .checking:
+            HStack(spacing: 6) {
+                if !model.isSnapshotMode {
+                    ProgressView()
+                        .controlSize(.mini)
+                }
+                settingsActionButton(title: "检查中…", disabled: true) {}
+            }
+        case .downloading:
+            settingsActionButton(title: "下载中…", disabled: true) {}
+        case .installing:
+            settingsActionButton(title: "正在安装…", disabled: true) {}
+        case .updateAvailable(let info):
+            if info.zipAssetURL != nil {
+                settingsActionButton(title: "下载更新") {
+                    Task { @MainActor in
+                        await model.downloadAvailableUpdate()
+                    }
+                }
+            } else {
+                settingsActionButton(title: "打开发布页") {
+                    NSWorkspace.shared.open(info.htmlURL)
+                }
+            }
+        case .readyToInstall:
+            settingsActionButton(title: "立即重启更新", prominent: true) {
+                model.installReadyUpdateAndRelaunch()
+            }
+        case .idle, .upToDate, .failed:
+            settingsActionButton(title: "检查更新") {
+                Task { @MainActor in
+                    await model.checkForAppUpdates(userInitiated: true)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func settingsActionButton(
+        title: String,
+        prominent: Bool = false,
+        disabled: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(title, action: action)
+            .capiSystemButton(
+                prominent: prominent,
+                tintKind: prominent ? .accent : .neutral,
+                isSnapshotMode: model.isSnapshotMode
+            )
+            .disabled(disabled)
     }
 
     private var launcherHotkeyRow: some View {
@@ -213,10 +507,10 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("呼出启动器")
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(palette.textPrimary)
+                    .foregroundStyle(model.isSnapshotMode ? palette.textPrimary : .primary)
                 Text("支持连按两次修饰键（如 ⌘⌘）或常规组合键")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(palette.textSecondary)
+                    .foregroundStyle(model.isSnapshotMode ? palette.textSecondary : .secondary)
             }
             Spacer()
             ShortcutRecorderView(
@@ -228,6 +522,7 @@ struct SettingsView: View {
                     }
                 ),
                 palette: palette,
+                isSnapshotMode: model.isSnapshotMode,
                 onRecordingStateChanged: onRecordingHotkey
             )
         }
@@ -238,10 +533,10 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("直达剪贴板历史")
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(palette.textPrimary)
+                    .foregroundStyle(model.isSnapshotMode ? palette.textPrimary : .primary)
                 Text("动态同步至启动器搜索栏右侧提示徽章")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(palette.textSecondary)
+                    .foregroundStyle(model.isSnapshotMode ? palette.textSecondary : .secondary)
             }
             Spacer()
             ShortcutRecorderView(
@@ -253,6 +548,7 @@ struct SettingsView: View {
                     }
                 ),
                 palette: palette,
+                isSnapshotMode: model.isSnapshotMode,
                 onRecordingStateChanged: onRecordingHotkey
             )
         }
@@ -262,65 +558,75 @@ struct SettingsView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(model.isAccessibilityTrusted ? palette.running : palette.pinned)
-                        .frame(width: 7, height: 7)
+                    Image(
+                        systemName: model.isAccessibilityTrusted
+                            ? "checkmark.circle.fill"
+                            : "exclamationmark.triangle.fill"
+                    )
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(model.isAccessibilityTrusted ? palette.running : palette.pinned)
+                    .contentTransition(
+                        reduceMotion || model.isSnapshotMode
+                            ? .opacity
+                            : .symbolEffect(.replace)
+                    )
+                    .accessibilityHidden(true)
+
                     Text(model.isAccessibilityTrusted ? "辅助功能权限已开启" : "辅助功能权限未开启")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(palette.textPrimary)
+                        .foregroundStyle(model.isSnapshotMode ? palette.textPrimary : .primary)
+                        .contentTransition(.opacity)
                 }
                 Text("用于按 ↵ 直接将剪贴板内容粘贴回前一个应用")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(palette.textSecondary)
+                    .foregroundStyle(model.isSnapshotMode ? palette.textSecondary : .secondary)
             }
             Spacer()
             if !model.isAccessibilityTrusted {
-                Button {
+                settingsActionButton(title: "授权辅助功能") {
                     _ = PasteService.requestAccessibilityPermission()
                     PasteService.openAccessibilitySettings()
-                } label: {
-                    Text("授权辅助功能")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(palette.textPrimary)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(palette.ground)
-                        }
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(palette.borderStrong, lineWidth: 1)
-                        }
                 }
-                .buttonStyle(.plain)
+                .transition(.opacity)
             }
-            Button {
-                model.refreshSystemPermissions()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(palette.textSecondary)
-                    .frame(width: 26, height: 26)
-                    .background {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(palette.ground)
-                    }
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(palette.borderStrong, lineWidth: 1)
-                    }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("刷新辅助功能权限状态")
+            accessibilityRefreshButton
         }
+        .animation(
+            CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+            value: model.isAccessibilityTrusted
+        )
+    }
+
+    @ViewBuilder
+    private var accessibilityRefreshButton: some View {
+        let icon = Image(systemName: "arrow.clockwise")
+            .font(.system(size: 11.5, weight: .medium))
+
+        Button {
+            permissionRefreshTick += 1
+            model.refreshSystemPermissions()
+        } label: {
+            if #available(macOS 15.0, *) {
+                icon
+                    .symbolEffect(
+                        .rotate,
+                        value: (reduceMotion || model.isSnapshotMode) ? 0 : permissionRefreshTick
+                    )
+            } else {
+                icon
+            }
+        }
+        .capiSystemButton(isSnapshotMode: model.isSnapshotMode)
+        .help("刷新辅助功能权限状态")
+        .accessibilityLabel("刷新辅助功能权限状态")
     }
 
     private func snapshotGroupedCard<Content: View>(
         title: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let cardRadius: CGFloat = 12
+        return VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(palette.textSecondary)
@@ -330,30 +636,57 @@ struct SettingsView: View {
                 content()
             }
             .padding(12)
+            .capiContainerShape(cornerRadius: cardRadius)
             .background {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
                     .fill(palette.elevated)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(palette.borderStrong, lineWidth: 1)
+                RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
+                    .strokeBorder(
+                        increaseContrast ? palette.borderStrong : palette.border,
+                        lineWidth: 1
+                    )
             }
         }
     }
 
     private func snapshotSwitchPill(isOn: Bool) -> some View {
         Capsule(style: .continuous)
-            .fill(isOn ? palette.accent : palette.borderStrong)
+            .fill(isOn ? Color.accentColor : palette.borderStrong)
             .frame(width: 32, height: 18)
             .overlay(alignment: isOn ? .trailing : .leading) {
                 Circle()
-                    .fill(FlexokiPalette.light.ground)
+                    .fill(Color.white)
                     .frame(width: 14, height: 14)
                     .padding(2)
             }
     }
 
+    private func concentricInnerShape(minimum: CGFloat, fallbackRadius: CGFloat) -> AnyShape {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            return AnyShape(
+                ConcentricRectangle(
+                    corners: .concentric(minimum: .fixed(minimum)),
+                    isUniform: true
+                )
+            )
+        }
+        #endif
+        return AnyShape(RoundedRectangle(cornerRadius: fallbackRadius, style: .continuous))
+    }
+
     // MARK: - Tab 2: 外观材质
+
+    private var materialDescriptionCopy: String {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            return "原生液态玻璃在 macOS 26 上采用系统 Liquid Glass 材质并自适应背景明暗；开启系统「降低透明度」或选择「纯色纸墨」时自动切换为高对比不透明表面。"
+        }
+        #endif
+        return "当前系统采用原生毛玻璃材质（macOS 26 及以上自动升级为原生液态玻璃）；开启系统「降低透明度」或选择「纯色纸墨」时自动切换为高对比不透明表面。"
+    }
 
     private var appearanceTab: some View {
         Form {
@@ -370,18 +703,18 @@ struct SettingsView: View {
 
                 HStack(spacing: 12) {
                     themeSwatchCard(
-                        title: "宣纸浅色",
+                        title: "冰雾浅色",
                         ground: FlexokiPalette.light.ground,
                         elevated: FlexokiPalette.light.elevated,
-                        accent: FlexokiPalette.light.accent,
+                        accent: Color.accentColor,
                         ink: FlexokiPalette.light.textPrimary,
                         isSelected: model.preferences.themeMode == .lightPaper
                     )
                     themeSwatchCard(
-                        title: "墨韵深色",
+                        title: "烟熏深色",
                         ground: FlexokiPalette.dark.ground,
                         elevated: FlexokiPalette.dark.elevated,
-                        accent: FlexokiPalette.dark.accent,
+                        accent: Color.accentColor,
                         ink: FlexokiPalette.dark.textPrimary,
                         isSelected: model.preferences.themeMode == .darkInk
                     )
@@ -400,13 +733,91 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.radioGroup)
 
-                Text("默认纯色纸墨提供最高扫视对比度；液态玻璃在 macOS 26+ 使用原生 Liquid Glass，开启系统「降低透明度」时自动退回纯色纸墨。")
+                Text(materialDescriptionCopy)
                     .font(.system(size: 11.5))
-                    .foregroundStyle(palette.textSecondary)
+                    .foregroundStyle(.secondary)
+
+                if reduceTransparency {
+                    Label("系统已开启「降低透明度」，面板当前自动以不透明模式呈现。", systemImage: "eye.slash")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .transition(CapiMotion.revealTransition(reduceMotion: reduceMotion, edge: .top))
+                }
+            }
+            .animation(
+                CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+                value: reduceTransparency
+            )
+
+            Section("界面缩放") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("启动器、剪贴板与驾驶舱缩放比例")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("高分屏推荐 110%–140%，在任意面板按 ⌘+ / ⌘- / ⌘0 随时调节")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 10)
+                    Text("\(model.uiZoomPercentage)%")
+                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.accentColor)
+                        .contentTransition(
+                            reduceMotion || model.isSnapshotMode
+                                ? .opacity
+                                : .numericText(value: Double(model.uiZoomPercentage))
+                        )
+                        .animation(
+                            CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+                            value: model.uiZoomPercentage
+                        )
+                }
+
+                HStack(spacing: 10) {
+                    settingsActionButton(title: "缩小 (⌘-)") {
+                        model.zoomOutUI()
+                    }
+                    Slider(
+                        value: Binding(
+                            get: { model.preferences.uiZoomScale },
+                            set: { newValue in
+                                model.setUIZoomScale(newValue, showToast: false)
+                            }
+                        ),
+                        in: CapiPreferences.minUIZoomScale...CapiPreferences.maxUIZoomScale,
+                        step: 0.05
+                    )
+                    settingsActionButton(title: "放大 (⌘+)") {
+                        model.zoomInUI()
+                    }
+                    settingsActionButton(
+                        title: "重置 100%",
+                        disabled: model.uiZoomPercentage == 100
+                    ) {
+                        model.resetUIZoom()
+                    }
+                }
+
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("启动器窗口位置")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("支持直接按住面板顶部或空白处拖动位置")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 10)
+                    settingsActionButton(
+                        title: "重置窗口位置",
+                        disabled: !model.hasCustomLauncherPosition
+                    ) {
+                        model.resetLauncherWindowPosition()
+                    }
+                }
             }
         }
         .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
     }
 
     private func themeSwatchCard(
@@ -417,29 +828,38 @@ struct SettingsView: View {
         ink: Color,
         isSelected: Bool
     ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
+        let cardRadius: CGFloat = 12
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Circle()
                     .fill(accent)
                     .frame(width: 8, height: 8)
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(ink)
             }
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
+            concentricInnerShape(minimum: 4, fallbackRadius: 4)
                 .fill(elevated)
                 .frame(height: 16)
         }
-        .padding(10)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .capiContainerShape(cornerRadius: cardRadius)
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
                 .fill(ground)
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(isSelected ? palette.accent : palette.borderStrong, lineWidth: isSelected ? 1.5 : 1)
+            RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
+                .strokeBorder(
+                    isSelected ? Color.accentColor : (increaseContrast ? palette.borderStrong : palette.border),
+                    lineWidth: isSelected ? 1.5 : 1
+                )
         }
+        .animation(
+            CapiMotion.glide(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+            value: isSelected
+        )
     }
 
     // MARK: - Tab 3: 剪贴板与隐私
@@ -453,10 +873,9 @@ struct SettingsView: View {
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("自动忽略密码管理器与机密剪贴板内容")
-                            .foregroundStyle(palette.textPrimary)
                         Text("默认排除 1Password、Apple 密码、Bitwarden、Dashlane、KeePassXC 及 Concealed/Transient 标记")
                             .font(.system(size: 11.5))
-                            .foregroundStyle(palette.textSecondary)
+                            .foregroundStyle(.secondary)
                     }
                 }
 
@@ -476,7 +895,10 @@ struct SettingsView: View {
                     TextField("例如 com.example.vault", text: $newExcludedBundleID)
                         .font(.system(size: 12, design: .monospaced))
                         .textFieldStyle(.roundedBorder)
-                    Button("添加") {
+                    settingsActionButton(
+                        title: "添加",
+                        disabled: newExcludedBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ) {
                         let trimmed = newExcludedBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty else { return }
                         model.updatePreferences { prefs in
@@ -486,19 +908,17 @@ struct SettingsView: View {
                         }
                         newExcludedBundleID = ""
                     }
-                    .disabled(newExcludedBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
 
                 if model.preferences.excludedBundleIDs.isEmpty {
                     Text("暂无额外排除的 Bundle ID")
                         .font(.system(size: 12))
-                        .foregroundStyle(palette.textSecondary)
+                        .foregroundStyle(.secondary)
                 } else {
                     ForEach(model.preferences.excludedBundleIDs, id: \.self) { bundleID in
                         HStack {
                             Text(bundleID)
                                 .font(.system(size: 12, design: .monospaced))
-                                .foregroundStyle(palette.textPrimary)
                             Spacer()
                             Button {
                                 model.updatePreferences { prefs in
@@ -511,23 +931,326 @@ struct SettingsView: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("移除 \(bundleID)")
                         }
+                        .transition(.opacity)
                     }
                 }
             }
+            .animation(
+                CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+                value: model.preferences.excludedBundleIDs
+            )
 
             Section("存储维护") {
                 HStack {
-                    Text("当前已存储 \(model.totalClipboardCount) 条记录")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(palette.textSecondary)
+                    HStack(spacing: 4) {
+                        Text("当前已存储")
+                        Text("\(model.totalClipboardCount)")
+                            .monospacedDigit()
+                            .contentTransition(
+                                reduceMotion || model.isSnapshotMode
+                                    ? .opacity
+                                    : .numericText(value: Double(model.totalClipboardCount))
+                            )
+                        Text("条记录")
+                    }
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.secondary)
+                    .animation(
+                        CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+                        value: model.totalClipboardCount
+                    )
+
                     Spacer()
+
                     Button("清空未固定历史", role: .destructive) {
                         model.clearUnpinnedClipboard()
                     }
+                    .capiSystemButton(
+                        prominent: false,
+                        tintKind: .destructive,
+                        isSnapshotMode: model.isSnapshotMode
+                    )
                 }
             }
         }
         .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
+    }
+
+    // MARK: - Tab 4: 效率扩展（Quicklinks / Snippets / Scripts / Raycast 导入）
+
+    private var extensionsTab: some View {
+        Form {
+            Section("Raycast 一键导入") {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("导入 Raycast Quicklinks / Snippets JSON")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("自动识别 Raycast 导出的 Snippets/Quicklinks 数组与组合包并按触发词去重")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    settingsActionButton(title: "选择 Raycast 导出 JSON…", prominent: true) {
+                        let panel = NSOpenPanel()
+                        panel.allowedContentTypes = [.json]
+                        panel.allowsMultipleSelection = false
+                        panel.canChooseDirectories = false
+                        panel.message = "选择从 Raycast 导出的 Quicklinks 或 Snippets JSON 文件"
+                        if panel.runModal() == .OK, let url = panel.url {
+                            _ = model.importRaycastProductivityJSON(from: url)
+                        }
+                    }
+                }
+
+                if let msg = model.lastProductivityImportMessage {
+                    Text(msg)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.accentColor)
+                        .transition(CapiMotion.revealTransition(reduceMotion: reduceMotion, edge: .top))
+                }
+            }
+            .animation(
+                CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+                value: model.lastProductivityImportMessage
+            )
+
+            Section("快捷链接（Quicklinks · \(model.quicklinks.count)）") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        TextField("标题，如 Google 搜索", text: $newQuicklinkTitle)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("触发词，如 g", text: $newQuicklinkKeyword)
+                            .font(.system(size: 12, design: .monospaced))
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 120)
+                    }
+                    HStack(spacing: 8) {
+                        TextField("URL 模板（支持 {query} 与 {clipboard}）", text: $newQuicklinkURL)
+                            .font(.system(size: 12, design: .monospaced))
+                            .textFieldStyle(.roundedBorder)
+                        settingsActionButton(
+                            title: "添加",
+                            prominent: true,
+                            disabled: newQuicklinkTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                || newQuicklinkURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ) {
+                            model.addQuicklink(
+                                title: newQuicklinkTitle,
+                                keyword: newQuicklinkKeyword,
+                                urlTemplate: newQuicklinkURL
+                            )
+                            newQuicklinkTitle = ""
+                            newQuicklinkKeyword = ""
+                            newQuicklinkURL = ""
+                        }
+                    }
+                }
+
+                if model.quicklinks.isEmpty {
+                    Text("暂无快捷链接")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.quicklinks) { item in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(item.title)
+                                        .font(.system(size: 12.5, weight: .medium))
+                                    if let kw = item.keywords.first, !kw.isEmpty {
+                                        extensionTagPill(kw, monospace: true)
+                                    }
+                                }
+                                Text(item.urlTemplate)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer()
+                            Button {
+                                model.deleteQuicklink(id: item.id)
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .foregroundStyle(palette.danger)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("移除快捷链接 \(item.title)")
+                        }
+                        .transition(.opacity)
+                    }
+                }
+            }
+            .animation(
+                CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+                value: model.quicklinks.map(\.id)
+            )
+
+            Section("文本片段（Snippets · \(model.snippets.count)）") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        TextField("标题，如 日报模板", text: $newSnippetTitle)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("触发词，如 ;rb", text: $newSnippetKeyword)
+                            .font(.system(size: 12, design: .monospaced))
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 120)
+                    }
+                    HStack(spacing: 8) {
+                        TextField("展开内容（支持 {date} / {time} / {clipboard} / {uuid}）", text: $newSnippetContent)
+                            .textFieldStyle(.roundedBorder)
+                        settingsActionButton(
+                            title: "添加",
+                            prominent: true,
+                            disabled: newSnippetTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                || newSnippetContent.isEmpty
+                        ) {
+                            model.addSnippet(
+                                title: newSnippetTitle,
+                                keyword: newSnippetKeyword,
+                                content: newSnippetContent
+                            )
+                            newSnippetTitle = ""
+                            newSnippetKeyword = ""
+                            newSnippetContent = ""
+                        }
+                    }
+                }
+
+                if model.snippets.isEmpty {
+                    Text("暂无文本片段")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.snippets) { snippet in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(snippet.title)
+                                        .font(.system(size: 12.5, weight: .medium))
+                                    if !snippet.keyword.isEmpty {
+                                        extensionTagPill(snippet.keyword, monospace: true)
+                                    }
+                                }
+                                Text(snippet.content.replacingOccurrences(of: "\n", with: " "))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Button {
+                                model.deleteSnippet(id: snippet.id)
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .foregroundStyle(palette.danger)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("移除文本片段 \(snippet.title)")
+                        }
+                        .transition(.opacity)
+                    }
+                }
+            }
+            .animation(
+                CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+                value: model.snippets.map(\.id)
+            )
+
+            Section("脚本命令（~/.kooro/scripts · 兼容 @raycast 注释头）") {
+                HStack(spacing: 8) {
+                    HStack(spacing: 4) {
+                        Text("已发现")
+                        Text("\(model.scriptCommands.count)")
+                            .monospacedDigit()
+                            .contentTransition(
+                                reduceMotion || model.isSnapshotMode
+                                    ? .opacity
+                                    : .numericText(value: Double(model.scriptCommands.count))
+                            )
+                        Text("条脚本命令")
+                    }
+                    .font(.system(size: 12.5, weight: .medium))
+
+                    Spacer()
+                    settingsActionButton(title: "打开脚本目录") {
+                        model.openScriptsDirectoryInFinder()
+                    }
+                    settingsActionButton(title: "重新扫描") {
+                        model.reloadProductivityData()
+                        model.showTransientStatus("已重新扫描 \(model.scriptCommands.count) 条脚本")
+                    }
+                    settingsActionButton(title: "生成示例脚本", prominent: true) {
+                        model.createSampleScriptCommand()
+                    }
+                }
+
+                if model.scriptCommands.isEmpty {
+                    Text("将带有 `# @raycast.schemaVersion 1` 与 `# @raycast.title ...` 的 .sh/.py/.swift 脚本放入 ~/.kooro/scripts 即可在启动器检索执行。")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.scriptCommands) { command in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(command.title)
+                                        .font(.system(size: 12.5, weight: .medium))
+                                    extensionTagPill(command.mode.rawValue, monospace: true)
+                                }
+                                Text(command.description ?? command.fileURL.lastPathComponent)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Button("运行") {
+                                model.executeScriptCommand(command)
+                            }
+                            .capiSystemButton(isSnapshotMode: model.isSnapshotMode)
+                        }
+                        .transition(.opacity)
+                    }
+                }
+            }
+            .animation(
+                CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+                value: model.scriptCommands.map(\.id)
+            )
+
+            Section("内建效率指令速查") {
+                quickRefRow(title: "计算 / 换算 / 时间戳 / 日期", syntax: "20% of 350 · 1 gb to mb · 0xff to dec · now in tokyo · today + 14d")
+                quickRefRow(title: "本地文件检索与 QuickLook", syntax: "'关键词 / f 关键词 / 文件 关键词 · 选中后按 ⌘Y 或 ⌥Space 预览")
+                quickRefRow(title: "窗口分屏管理", syntax: "左半屏 (zbp) · 右半屏 · 最大化 (zdh) · 居中 70% · 四分之一屏 · 下一显示器 · 恢复原尺寸")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func extensionTagPill(_ text: String, monospace: Bool = false) -> some View {
+        Text(text)
+            .font(.system(size: 10.5, weight: .medium, design: monospace ? .monospaced : .default))
+            .foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 7)
+            .frame(height: 18)
+            .background {
+                Capsule(style: .continuous)
+                    .fill(Color.accentColor.opacity(0.12))
+            }
+            .overlay {
+                if increaseContrast {
+                    Capsule(style: .continuous)
+                        .strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 1)
+                }
+            }
+    }
+
+    private func quickRefRow(title: String, syntax: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 12.5, weight: .medium))
+            Text(syntax)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary)
+        }
     }
 }

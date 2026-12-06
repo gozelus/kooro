@@ -281,12 +281,13 @@ public struct ClipboardEntry: Identifiable, Equatable, Hashable, Sendable, Codab
     public var displaySummary: String {
         switch content {
         case .text(let value):
-            let collapsed = value
+            let trimmedStart = value.drop { $0.isWhitespace || $0.isNewline }
+            let slice = String(trimmedStart.prefix(240))
+            let collapsed = slice
                 .replacingOccurrences(of: "\r\n", with: " ")
                 .replacingOccurrences(of: "\n", with: " ")
                 .replacingOccurrences(of: "\t", with: " ")
-                .trimmingCharacters(in: .whitespaces)
-            return collapsed
+            return collapsed.trimmingCharacters(in: .whitespaces)
         case .url(let url):
             return url
         case .color(let color):

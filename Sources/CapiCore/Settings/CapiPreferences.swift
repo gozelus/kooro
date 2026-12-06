@@ -10,8 +10,8 @@ public enum ThemeMode: String, CaseIterable, Codable, Hashable, Sendable {
     public var displayName: String {
         switch self {
         case .system: return "跟随系统"
-        case .darkInk: return "深色墨韵"
-        case .lightPaper: return "浅色宣纸"
+        case .darkInk: return "烟熏深色"
+        case .lightPaper: return "冰雾浅色"
         }
     }
 }
@@ -23,22 +23,89 @@ public enum MaterialStyle: String, CaseIterable, Codable, Hashable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .solidInkPaper: return "纯色纸墨"
-        case .liquidGlass: return "液态玻璃"
+        case .solidInkPaper:
+            return "纯色纸墨"
+        case .liquidGlass:
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                return "液态玻璃"
+            }
+            #endif
+            return "毛玻璃"
         }
+    }
+
+    /// Resolves the effective material style when macOS Reduce Transparency is enabled.
+    public func effective(reduceTransparency: Bool) -> MaterialStyle {
+        reduceTransparency ? .solidInkPaper : self
     }
 }
 
 /// Complete user preference model for Capi.
 public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
+    public static let minUIZoomScale: Double = 0.85
+    public static let maxUIZoomScale: Double = 1.60
+    public static let uiZoomStep: Double = 0.10
+
+    public static func clampZoomScale(_ raw: Double) -> Double {
+        let clamped = min(maxUIZoomScale, max(minUIZoomScale, raw))
+        return (clamped * 100.0).rounded() / 100.0
+    }
+
+    /// Snaps a zoom scale cleanly onto the `uiZoomStep` grid (preserving exact `minUIZoomScale`)
+    /// so values never drift off the 10% step grid (e.g. `0.85 -> 0.90 -> 1.00 -> 1.10`).
+    public static func snapZoomScaleToGrid(_ raw: Double) -> Double {
+        let clamped = clampZoomScale(raw)
+        if abs(clamped - minUIZoomScale) < 1e-6 {
+            return minUIZoomScale
+        }
+        let snapped = (clamped / uiZoomStep).rounded() * uiZoomStep
+        return clampZoomScale(snapped)
+    }
+
+    /// Steps a zoom scale up or down onto the next clean `uiZoomStep` grid point without drift.
+    public static func steppedZoomScale(from current: Double, deltaSteps: Int) -> Double {
+        let step = uiZoomStep
+        let base = clampZoomScale(current)
+        let target: Double
+        if deltaSteps > 0 {
+            let nextIndex = floor((base / step) + 1e-6) + Double(deltaSteps)
+            target = nextIndex * step
+        } else if deltaSteps < 0 {
+            let prevIndex = ceil((base / step) - 1e-6) + Double(deltaSteps)
+            target = prevIndex * step
+        } else {
+            target = (base / step).rounded() * step
+        }
+        return clampZoomScale(target)
+    }
+
+    public static func clampNormalizedPosition(_ raw: Double?) -> Double? {
+        guard let raw, raw.isFinite else { return nil }
+        let clamped = min(0.98, max(0.02, raw))
+        return (clamped * 100_000.0).rounded() / 100_000.0
+    }
+
     public var launcherHotkey: HotkeyBinding
     public var clipboardHotkey: HotkeyBinding
     public var themeMode: ThemeMode
     public var materialStyle: MaterialStyle
+    public var uiZoomScale: Double
+    public var launcherNormalizedMidX: Double?
+    public var launcherNormalizedTopY: Double?
     public var autoPasteOnReturn: Bool
     public var ignoreConcealedAndPasswordApps: Bool
     public var excludedBundleIDs: [String]
     public var maxClipboardItems: Int
+    public var preferredHarness: HarnessKind
+    public var preferredModelsByHarness: [String: String]
+    public var reasoningEffort: ReasoningEffort
+    public var audioRetentionDays: Int
+    public var transcriptRetentionDays: Int
+    public var syncTodosToAppleReminders: Bool
+    public var enableSmartAssistantFallback: Bool
+    public var automaticallyChecksForUpdates: Bool
+    public var automaticallyDownloadsUpdates: Bool
 
     public static let `default` = CapiPreferences()
 
@@ -46,20 +113,127 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
         launcherHotkey: HotkeyBinding = .defaultLauncher,
         clipboardHotkey: HotkeyBinding = .defaultClipboard,
         themeMode: ThemeMode = .system,
-        materialStyle: MaterialStyle = .solidInkPaper,
+        materialStyle: MaterialStyle = .liquidGlass,
         autoPasteOnReturn: Bool = true,
         ignoreConcealedAndPasswordApps: Bool = true,
         excludedBundleIDs: [String] = [],
-        maxClipboardItems: Int = 200
+        maxClipboardItems: Int = 200,
+        preferredHarness: HarnessKind = .claude,
+        preferredModelsByHarness: [String: String] = [:],
+        reasoningEffort: ReasoningEffort = .medium,
+        audioRetentionDays: Int = 7,
+        transcriptRetentionDays: Int = 30,
+        syncTodosToAppleReminders: Bool = false,
+        enableSmartAssistantFallback: Bool = true,
+        automaticallyChecksForUpdates: Bool = true,
+        automaticallyDownloadsUpdates: Bool = true,
+        uiZoomScale: Double = 1.0,
+        launcherNormalizedMidX: Double? = nil,
+        launcherNormalizedTopY: Double? = nil
     ) {
         self.launcherHotkey = launcherHotkey
         self.clipboardHotkey = clipboardHotkey
         self.themeMode = themeMode
         self.materialStyle = materialStyle
+        self.uiZoomScale = Self.clampZoomScale(uiZoomScale)
+        self.launcherNormalizedMidX = Self.clampNormalizedPosition(launcherNormalizedMidX)
+        self.launcherNormalizedTopY = Self.clampNormalizedPosition(launcherNormalizedTopY)
         self.autoPasteOnReturn = autoPasteOnReturn
         self.ignoreConcealedAndPasswordApps = ignoreConcealedAndPasswordApps
         self.excludedBundleIDs = excludedBundleIDs
         self.maxClipboardItems = max(1, maxClipboardItems)
+        self.preferredHarness = preferredHarness
+        self.preferredModelsByHarness = preferredModelsByHarness
+        self.reasoningEffort = reasoningEffort
+        self.audioRetentionDays = max(0, audioRetentionDays)
+        self.transcriptRetentionDays = max(0, transcriptRetentionDays)
+        self.syncTodosToAppleReminders = syncTodosToAppleReminders
+        self.enableSmartAssistantFallback = enableSmartAssistantFallback
+        self.automaticallyChecksForUpdates = automaticallyChecksForUpdates
+        self.automaticallyDownloadsUpdates = automaticallyDownloadsUpdates
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case launcherHotkey
+        case clipboardHotkey
+        case themeMode
+        case materialStyle
+        case uiZoomScale
+        case launcherNormalizedMidX
+        case launcherNormalizedTopY
+        case autoPasteOnReturn
+        case ignoreConcealedAndPasswordApps
+        case excludedBundleIDs
+        case maxClipboardItems
+        case preferredHarness
+        case preferredModelsByHarness
+        case reasoningEffort
+        case audioRetentionDays
+        case transcriptRetentionDays
+        case syncTodosToAppleReminders
+        case enableSmartAssistantFallback
+        case automaticallyChecksForUpdates
+        case automaticallyDownloadsUpdates
+    }
+
+    /// Backward-compatible decoder supporting migration from `v0.1.0` preference payloads without losing user hotkeys.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = CapiPreferences.default
+
+        self.launcherHotkey = try container.decodeIfPresent(HotkeyBinding.self, forKey: .launcherHotkey)
+            ?? defaults.launcherHotkey
+        self.clipboardHotkey = try container.decodeIfPresent(HotkeyBinding.self, forKey: .clipboardHotkey)
+            ?? defaults.clipboardHotkey
+        self.themeMode = try container.decodeIfPresent(ThemeMode.self, forKey: .themeMode)
+            ?? defaults.themeMode
+        self.materialStyle = try container.decodeIfPresent(MaterialStyle.self, forKey: .materialStyle)
+            ?? defaults.materialStyle
+        let decodedZoomScale = try container.decodeIfPresent(Double.self, forKey: .uiZoomScale)
+            ?? defaults.uiZoomScale
+        self.uiZoomScale = Self.clampZoomScale(decodedZoomScale)
+        self.launcherNormalizedMidX = Self.clampNormalizedPosition(
+            try container.decodeIfPresent(Double.self, forKey: .launcherNormalizedMidX)
+        )
+        self.launcherNormalizedTopY = Self.clampNormalizedPosition(
+            try container.decodeIfPresent(Double.self, forKey: .launcherNormalizedTopY)
+        )
+        self.autoPasteOnReturn = try container.decodeIfPresent(Bool.self, forKey: .autoPasteOnReturn)
+            ?? defaults.autoPasteOnReturn
+        self.ignoreConcealedAndPasswordApps = try container.decodeIfPresent(Bool.self, forKey: .ignoreConcealedAndPasswordApps)
+            ?? defaults.ignoreConcealedAndPasswordApps
+        self.excludedBundleIDs = try container.decodeIfPresent([String].self, forKey: .excludedBundleIDs)
+            ?? defaults.excludedBundleIDs
+        let decodedMaxItems = try container.decodeIfPresent(Int.self, forKey: .maxClipboardItems)
+            ?? defaults.maxClipboardItems
+        self.maxClipboardItems = max(1, decodedMaxItems)
+
+        let decodedHarness = try container.decodeIfPresent(HarnessKind.self, forKey: .preferredHarness)
+            ?? defaults.preferredHarness
+        self.preferredHarness = (decodedHarness == .gemini) ? .claude : decodedHarness
+        self.preferredModelsByHarness = try container.decodeIfPresent([String: String].self, forKey: .preferredModelsByHarness)
+            ?? defaults.preferredModelsByHarness
+        self.reasoningEffort = try container.decodeIfPresent(ReasoningEffort.self, forKey: .reasoningEffort)
+            ?? defaults.reasoningEffort
+        let decodedAudioDays = try container.decodeIfPresent(Int.self, forKey: .audioRetentionDays)
+            ?? defaults.audioRetentionDays
+        self.audioRetentionDays = max(0, decodedAudioDays)
+        let decodedTranscriptDays = try container.decodeIfPresent(Int.self, forKey: .transcriptRetentionDays)
+            ?? defaults.transcriptRetentionDays
+        self.transcriptRetentionDays = max(0, decodedTranscriptDays)
+        self.syncTodosToAppleReminders = try container.decodeIfPresent(Bool.self, forKey: .syncTodosToAppleReminders)
+            ?? defaults.syncTodosToAppleReminders
+        self.enableSmartAssistantFallback = try container.decodeIfPresent(Bool.self, forKey: .enableSmartAssistantFallback)
+            ?? defaults.enableSmartAssistantFallback
+        self.automaticallyChecksForUpdates = try container.decodeIfPresent(Bool.self, forKey: .automaticallyChecksForUpdates)
+            ?? defaults.automaticallyChecksForUpdates
+        self.automaticallyDownloadsUpdates = try container.decodeIfPresent(Bool.self, forKey: .automaticallyDownloadsUpdates)
+            ?? defaults.automaticallyDownloadsUpdates
+    }
+
+    /// Resolves the effective panel material taking macOS Reduce Transparency into account.
+    public func effectiveMaterialStyle(reduceTransparency: Bool) -> MaterialStyle {
+        materialStyle.effective(reduceTransparency: reduceTransparency)
     }
 
     /// Derives an active `ClipboardPrivacyFilter` from these preferences.
@@ -69,14 +243,44 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
             excludedBundleIDs: Set(excludedBundleIDs)
         )
     }
+
+    /// Derives a `RetentionPolicy` for `FileMemoryVault` reaping.
+    public var retentionPolicy: RetentionPolicy {
+        RetentionPolicy(
+            audioRetentionDays: audioRetentionDays,
+            transcriptRetentionDays: transcriptRetentionDays
+        )
+    }
+
+    /// Returns the selected model identifier for `kind` (falling back to `"default"`).
+    public func selectedModelID(for kind: HarnessKind) -> String {
+        let effectiveKind = (kind == .gemini) ? .claude : kind
+        let raw = preferredModelsByHarness[effectiveKind.rawValue]?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return raw.isEmpty ? HarnessModelCatalog.defaultModelID : raw
+    }
+
+    /// Persists the preferred model identifier for `kind` (`"default"` removes the override).
+    public mutating func setSelectedModelID(_ modelID: String, for kind: HarnessKind) {
+        let effectiveKind = (kind == .gemini) ? .claude : kind
+        let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == HarnessModelCatalog.defaultModelID {
+            preferredModelsByHarness.removeValue(forKey: effectiveKind.rawValue)
+        } else {
+            preferredModelsByHarness[effectiveKind.rawValue] = trimmed
+        }
+    }
 }
 
 /// Thread-safe `UserDefaults` persistence helper for `CapiPreferences` with injectable suite support for testing.
 public final class PreferencesStore: @unchecked Sendable {
-    public static let defaultStorageKey = "com.capi.preferences.v1"
+    public static let defaultStorageKey = "com.kooro.preferences.v1"
+    private static let legacyStorageKey = "com.capi.preferences.v1"
+    private static let legacyMigrationDoneKey = "com.kooro.preferences.migrated.v1"
 
     private let lock = OSAllocatedUnfairLock()
     private let userDefaults: UserDefaults
+    private let isStandardDefaultKey: Bool
     public let storageKey: String
 
     public init(
@@ -85,6 +289,7 @@ public final class PreferencesStore: @unchecked Sendable {
     ) {
         self.userDefaults = userDefaults
         self.storageKey = storageKey
+        self.isStandardDefaultKey = (userDefaults === UserDefaults.standard) && (storageKey == Self.defaultStorageKey)
     }
 
     /// Convenience initializer targeting a named `UserDefaults` suite (ideal for isolated unit tests).
@@ -98,6 +303,18 @@ public final class PreferencesStore: @unchecked Sendable {
 
     public func load() -> CapiPreferences {
         lock.withLock {
+            if isStandardDefaultKey,
+               userDefaults.data(forKey: storageKey) == nil,
+               !userDefaults.bool(forKey: Self.legacyMigrationDoneKey)
+            {
+                if let legacy = userDefaults.data(forKey: Self.legacyStorageKey)
+                    ?? UserDefaults(suiteName: "com.capi.app")?.data(forKey: Self.legacyStorageKey)
+                {
+                    userDefaults.set(legacy, forKey: storageKey)
+                }
+                userDefaults.set(true, forKey: Self.legacyMigrationDoneKey)
+            }
+
             guard let data = userDefaults.data(forKey: storageKey),
                   let decoded = try? JSONDecoder().decode(CapiPreferences.self, from: data)
             else {
@@ -111,12 +328,19 @@ public final class PreferencesStore: @unchecked Sendable {
         lock.withLock {
             guard let data = try? JSONEncoder().encode(preferences) else { return }
             userDefaults.set(data, forKey: storageKey)
+            if isStandardDefaultKey {
+                userDefaults.set(true, forKey: Self.legacyMigrationDoneKey)
+            }
         }
     }
 
     public func reset() {
         lock.withLock {
             userDefaults.removeObject(forKey: storageKey)
+            userDefaults.removeObject(forKey: Self.legacyStorageKey)
+            if isStandardDefaultKey {
+                userDefaults.set(true, forKey: Self.legacyMigrationDoneKey)
+            }
         }
     }
 }

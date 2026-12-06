@@ -23,6 +23,135 @@ public enum ModifierTapKey: String, CaseIterable, Codable, Hashable, Sendable {
     public var compactLabel: String {
         "\(symbol)\(symbol)"
     }
+
+    public var hotkeyModifier: HotkeyModifiers {
+        switch self {
+        case .command: return .command
+        case .option: return .option
+        case .control: return .control
+        case .shift: return .shift
+        }
+    }
+}
+
+/// Pure, testable state machine for bare modifier double-tap detection (e.g. `⌘⌘`).
+/// Uses event timestamps (rather than callback uptime) and tracks key-down timings across
+/// press/release boundaries so neither pre-tap typing nor MainActor scheduling jitter drops valid taps.
+public struct DoubleModifierTapTracker: Sendable, Equatable {
+    public let targetKey: ModifierTapKey
+    public let maxBareTapDuration: TimeInterval
+    public let maxDoubleTapGap: TimeInterval
+
+    private var activePressTimestamp: TimeInterval?
+    private var keyDownAgeAtPress: TimeInterval = .infinity
+    private var pressInvalidated = false
+    private var lastValidReleaseTimestamp: TimeInterval?
+    private var lastHandledEventTimestamp: TimeInterval = -1
+    private var lastObservedKeyDownTimestamp: TimeInterval = -Double.infinity
+
+    public init(
+        targetKey: ModifierTapKey,
+        maxBareTapDuration: TimeInterval = 0.35,
+        maxDoubleTapGap: TimeInterval = 0.42
+    ) {
+        self.targetKey = targetKey
+        self.maxBareTapDuration = maxBareTapDuration
+        self.maxDoubleTapGap = maxDoubleTapGap
+    }
+
+    /// Resets any in-flight tap state (for example while shortcut recording pauses global hotkeys).
+    public mutating func reset() {
+        activePressTimestamp = nil
+        keyDownAgeAtPress = .infinity
+        pressInvalidated = false
+        lastValidReleaseTimestamp = nil
+    }
+
+    /// Records a regular (non-modifier) key press so chords (`⌘+`, `⌘C`) or typed text between
+    /// modifier taps invalidate any accidental double-tap match.
+    public mutating func noteKeyDown(timestamp: TimeInterval) {
+        if timestamp > lastObservedKeyDownTimestamp {
+            lastObservedKeyDownTimestamp = timestamp
+        }
+        if activePressTimestamp != nil {
+            pressInvalidated = true
+            activePressTimestamp = nil
+            keyDownAgeAtPress = .infinity
+        }
+        lastValidReleaseTimestamp = nil
+    }
+
+    /// Processes a modifier `flagsChanged` event anchored at `eventTimestamp`.
+    /// Returns `true` when two valid bare taps complete within `maxDoubleTapGap`.
+    public mutating func processFlagsChanged(
+        activeModifiers: HotkeyModifiers,
+        eventTimestamp: TimeInterval,
+        secondsSinceLastKeyDown: TimeInterval
+    ) -> Bool {
+        // Deduplicate identical global + local monitor delivery of the same hardware NSEvent.
+        if lastHandledEventTimestamp >= 0, abs(eventTimestamp - lastHandledEventTimestamp) < 0.0005 {
+            return false
+        }
+        lastHandledEventTimestamp = eventTimestamp
+
+        let targetFlag = targetKey.hotkeyModifier
+        let clampedKeyDownAge = max(0, secondsSinceLastKeyDown)
+
+        if activeModifiers == targetFlag {
+            if activePressTimestamp == nil && !pressInvalidated {
+                activePressTimestamp = eventTimestamp
+                keyDownAgeAtPress = clampedKeyDownAge
+            }
+            return false
+        }
+
+        if activeModifiers.isEmpty {
+            defer {
+                activePressTimestamp = nil
+                keyDownAgeAtPress = .infinity
+                pressInvalidated = false
+            }
+            guard let pressStart = activePressTimestamp, !pressInvalidated else {
+                lastValidReleaseTimestamp = nil
+                return false
+            }
+
+            let heldDuration = max(0, eventTimestamp - pressStart)
+            guard heldDuration <= maxBareTapDuration else {
+                lastValidReleaseTimestamp = nil
+                return false
+            }
+
+            let keyPressedDuringHold = lastObservedKeyDownTimestamp > (pressStart + 0.001)
+                || clampedKeyDownAge < max(0, heldDuration - 0.005)
+                || (keyDownAgeAtPress.isFinite && clampedKeyDownAge < max(0, keyDownAgeAtPress + heldDuration - 0.03))
+            if keyPressedDuringHold {
+                lastValidReleaseTimestamp = nil
+                return false
+            }
+
+            if let prevRelease = lastValidReleaseTimestamp {
+                let gap = eventTimestamp - prevRelease
+                let keyPressedBetweenTaps = lastObservedKeyDownTimestamp > (prevRelease + 0.001)
+                    || clampedKeyDownAge < max(0, gap - 0.005)
+                if gap <= maxDoubleTapGap && !keyPressedBetweenTaps {
+                    lastValidReleaseTimestamp = nil
+                    return true
+                }
+            }
+
+            // Treat this clean bare tap as the first tap of a new potential pair.
+            lastValidReleaseTimestamp = eventTimestamp
+            return false
+        }
+
+        // Another tracked modifier is down alongside the target -> modifier chord, not a bare tap.
+        activePressTimestamp = nil
+        keyDownAgeAtPress = .infinity
+        pressInvalidated = true
+        lastValidReleaseTimestamp = nil
+        return false
+    }
 }
 
 /// Modifier flag bitmask for standard key-chord shortcuts.

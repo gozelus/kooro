@@ -86,7 +86,7 @@ public struct AppScanner: Sendable {
 
         var seenKeys: Set<String> = []
         var items: [LauncherItem] = []
-        items.reserveCapacity(discoveredURLs.count + 2)
+        items.reserveCapacity(discoveredURLs.count + BuiltInCommand.allCases.count)
 
         for appURL in discoveredURLs {
             let standardized = appURL.standardizedFileURL

@@ -65,6 +65,38 @@ enum PasteService {
         return success
     }
 
+    /// Writes plain text onto `NSPasteboard.general` and optionally marks `monitor` to skip self-capture.
+    @discardableResult
+    static func copyText(
+        _ text: String,
+        monitor: ClipboardMonitor?,
+        skipSelfCapture: Bool = false
+    ) -> Bool {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        let ok = pb.setString(text, forType: .string)
+        if ok && skipSelfCapture {
+            monitor?.markSelfWrite()
+        }
+        return ok
+    }
+
+    /// Copies `text`, dismisses the panel, restores focus to `targetApp`, and synthesizes `⌘V`
+    /// if `autoPaste` is enabled and Accessibility permission is granted.
+    @discardableResult
+    static func pasteText(
+        _ text: String,
+        monitor: ClipboardMonitor?,
+        targetApp: NSRunningApplication?,
+        autoPaste: Bool,
+        hidePanel: () -> Void
+    ) -> Bool {
+        guard copyText(text, monitor: monitor, skipSelfCapture: true) else {
+            return false
+        }
+        return dispatchAutoPaste(targetApp: targetApp, autoPaste: autoPaste, hidePanel: hidePanel)
+    }
+
     /// Copies `entry`, dismisses the panel, restores focus to `targetApp`, and synthesizes `⌘V`
     /// if `autoPaste` is enabled and Accessibility permission is granted.
     /// Returns `true` if auto-paste was dispatched, `false` if copy-only.
@@ -80,7 +112,14 @@ enum PasteService {
         guard writeToPasteboard(entry: entry, store: store, monitor: monitor) else {
             return false
         }
+        return dispatchAutoPaste(targetApp: targetApp, autoPaste: autoPaste, hidePanel: hidePanel)
+    }
 
+    private static func dispatchAutoPaste(
+        targetApp: NSRunningApplication?,
+        autoPaste: Bool,
+        hidePanel: () -> Void
+    ) -> Bool {
         hidePanel()
         targetApp?.activate(options: [])
 

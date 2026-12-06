@@ -65,4 +65,110 @@ final class SettingsTests: XCTestCase {
         store.reset()
         XCTAssertEqual(store.load(), .default)
     }
+
+    func testUIZoomScaleClampingAndBackwardCompatibility() throws {
+        XCTAssertEqual(CapiPreferences.default.uiZoomScale, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(CapiPreferences.clampZoomScale(0.50), CapiPreferences.minUIZoomScale, accuracy: 0.0001)
+        XCTAssertEqual(CapiPreferences.clampZoomScale(2.50), CapiPreferences.maxUIZoomScale, accuracy: 0.0001)
+        XCTAssertEqual(CapiPreferences.clampZoomScale(1.10000000001), 1.10, accuracy: 0.0001)
+
+        let clampedPrefs = CapiPreferences(uiZoomScale: 9.9)
+        XCTAssertEqual(clampedPrefs.uiZoomScale, 1.60, accuracy: 0.0001)
+
+        let legacyJSON = """
+        {
+          "themeMode": "darkInk",
+          "materialStyle": "liquidGlass",
+          "autoPasteOnReturn": true,
+          "ignoreConcealedAndPasswordApps": true,
+          "excludedBundleIDs": [],
+          "maxClipboardItems": 200
+        }
+        """
+        let data = try XCTUnwrap(legacyJSON.data(using: .utf8))
+        let decoded = try JSONDecoder().decode(CapiPreferences.self, from: data)
+        XCTAssertEqual(decoded.uiZoomScale, 1.0, accuracy: 0.0001)
+        XCTAssertNil(decoded.launcherNormalizedMidX)
+        XCTAssertNil(decoded.launcherNormalizedTopY)
+
+        let positioned = CapiPreferences(
+            uiZoomScale: 1.4,
+            launcherNormalizedMidX: 0.62,
+            launcherNormalizedTopY: 1.5
+        )
+        let posData = try JSONEncoder().encode(positioned)
+        let posDecoded = try JSONDecoder().decode(CapiPreferences.self, from: posData)
+        XCTAssertEqual(posDecoded.launcherNormalizedMidX ?? -1, 0.62, accuracy: 0.0001)
+        XCTAssertEqual(posDecoded.launcherNormalizedTopY ?? -1, 0.98, accuracy: 0.0001)
+    }
+
+    func testDoubleModifierTapTrackerCleanDoubleTapAndReset() {
+        var tracker = DoubleModifierTapTracker(targetKey: .command)
+
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 10.00, secondsSinceLastKeyDown: 1.00))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 10.07, secondsSinceLastKeyDown: 1.07))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 10.16, secondsSinceLastKeyDown: 1.16))
+        XCTAssertTrue(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 10.23, secondsSinceLastKeyDown: 1.23))
+
+        // Immediately tapping once more after trigger must not re-trigger without a full pair.
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 10.30, secondsSinceLastKeyDown: 1.30))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 10.36, secondsSinceLastKeyDown: 1.36))
+    }
+
+    func testDoubleModifierTapTrackerDeduplicatesGlobalAndLocalMonitors() {
+        var tracker = DoubleModifierTapTracker(targetKey: .command)
+
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 20.0000, secondsSinceLastKeyDown: 2.00))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 20.0001, secondsSinceLastKeyDown: 2.00))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 20.0700, secondsSinceLastKeyDown: 2.07))
+        // Duplicate release delivery at nearly identical timestamp must not count as a second tap.
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 20.0702, secondsSinceLastKeyDown: 2.07))
+    }
+
+    func testDoubleModifierTapTrackerRejectsChordsAndMultiModifierHolds() {
+        var tracker = DoubleModifierTapTracker(targetKey: .command)
+
+        // ⌘+C typed twice (via CGEventSource keyDown timing during hold)
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 30.00, secondsSinceLastKeyDown: 5.00))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 30.08, secondsSinceLastKeyDown: 0.04))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 30.16, secondsSinceLastKeyDown: 0.12))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 30.24, secondsSinceLastKeyDown: 0.03))
+
+        // ⌘+⇧ multi-modifier chord
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 31.00, secondsSinceLastKeyDown: 1.00))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command, .shift], eventTimestamp: 31.04, secondsSinceLastKeyDown: 1.04))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 31.08, secondsSinceLastKeyDown: 1.08))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 31.12, secondsSinceLastKeyDown: 1.12))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 31.20, secondsSinceLastKeyDown: 1.20))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 31.26, secondsSinceLastKeyDown: 1.26))
+    }
+
+    func testDoubleModifierTapTrackerAllowsPreTapTypingAndRejectsKeyBetweenTaps() {
+        var tracker = DoubleModifierTapTracker(targetKey: .command)
+
+        // Key typed just 10ms before first ⌘ down must NOT break ⌘⌘!
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 40.010, secondsSinceLastKeyDown: 0.010))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 40.080, secondsSinceLastKeyDown: 0.080))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 40.150, secondsSinceLastKeyDown: 0.150))
+        XCTAssertTrue(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 40.220, secondsSinceLastKeyDown: 0.220))
+
+        // Typing a key BETWEEN tap 1 and tap 2 prevents trigger on tap 2, but tap 3 still completes a valid pair.
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 50.00, secondsSinceLastKeyDown: 5.00))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 50.06, secondsSinceLastKeyDown: 5.06))
+        tracker.noteKeyDown(timestamp: 50.12)
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 50.18, secondsSinceLastKeyDown: 0.06))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 50.24, secondsSinceLastKeyDown: 0.12))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 50.32, secondsSinceLastKeyDown: 0.20))
+        XCTAssertTrue(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 50.38, secondsSinceLastKeyDown: 0.26))
+    }
+
+    func testDoubleModifierTapTrackerRejectsLongHold() {
+        var tracker = DoubleModifierTapTracker(targetKey: .command)
+
+        // Tap 1 held 0.45s (> 0.35s maxBareTapDuration) -> invalid, so tap 2 becomes fresh tap 1
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 60.00, secondsSinceLastKeyDown: 2.00))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 60.45, secondsSinceLastKeyDown: 2.45))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [.command], eventTimestamp: 60.55, secondsSinceLastKeyDown: 2.55))
+        XCTAssertFalse(tracker.processFlagsChanged(activeModifiers: [], eventTimestamp: 60.62, secondsSinceLastKeyDown: 2.62))
+    }
 }
