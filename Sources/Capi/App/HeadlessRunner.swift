@@ -531,10 +531,11 @@ enum HeadlessRunner {
         let ok2 = verifyModeResizeTopPinGate()
         let ok3 = verifyScrollPerformanceGate()
         let ok4 = verifyShadowAndRimPixelGate()
-        let ok5 = verifySnapshotDeterminismGate()
+        let ok5 = verifyZeroMouseOnlyAndMouseCoexistenceGate()
+        let ok6 = verifySnapshotDeterminismGate()
 
-        guard ok1 && ok2 && ok3 && ok4 && ok5 else {
-            fputs("UIUX_GATES_FAILED: typing=\(ok1) modeResize=\(ok2) scroll=\(ok3) rim=\(ok4) snapDet=\(ok5)\n", stderr)
+        guard ok1 && ok2 && ok3 && ok4 && ok5 && ok6 else {
+            fputs("UIUX_GATES_FAILED: typing=\(ok1) modeResize=\(ok2) scroll=\(ok3) rim=\(ok4) zeroMouseOnly=\(ok5) snapDet=\(ok6)\n", stderr)
             return 1
         }
 
@@ -1362,12 +1363,410 @@ enum HeadlessRunner {
         return true
     }
 
+    private static func verifyZeroMouseOnlyAndMouseCoexistenceGate() -> Bool {
+        let fm = FileManager.default
+        let scratchDir = fm.temporaryDirectory.appendingPathComponent("kooro-zero-mouse-gate-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: scratchDir) }
+        try? fm.createDirectory(at: scratchDir, withIntermediateDirectories: true)
+
+        let (model, _) = makeShowcaseModel(scratchDir: scratchDir, isSnapshotMode: false)
+        _ = model.clipboardStore.addText("Keyboard-first zero-mouse clipboard check", sourceAppName: "Notes")
+        model.updatePreferences { $0.materialStyle = .liquidGlass }
+        model.setUIZoomScale(1.0, showToast: false)
+
+        var cockpitOpenCount = 0
+        var settingsOpenCount = 0
+        var openedFileURLs: [URL] = []
+        var openedExternalURLs: [URL] = []
+
+        model.onOpenCockpit = { cockpitOpenCount += 1 }
+        model.onOpenSettings = { settingsOpenCount += 1 }
+        model.onOpenFileOverride = { url in openedFileURLs.append(url) }
+        model.onOpenURLOverride = { url in openedExternalURLs.append(url) }
+
+        let zoomState = PanelZoomState()
+        let hostingView = NSHostingView(
+            rootView: CapiPanelRootView(model: model, forcedColorScheme: .dark, zoomState: zoomState)
+        )
+        hostingView.wantsLayer = true
+        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+        hostingView.appearance = NSAppearance(named: .darkAqua)
+
+        let panel = LauncherPanel(contentView: hostingView, zoomState: zoomState)
+        panel.appearance = hostingView.appearance
+        wirePanelSizingCallbacks(panel: panel, model: model)
+        defer {
+            panel.orderOut(nil)
+            model.onPanelSizeNeeded = nil
+            model.onPanelHeightNeeded = nil
+            model.onOpenCockpit = nil
+            model.onOpenSettings = nil
+            model.onOpenFileOverride = nil
+            model.onOpenURLOverride = nil
+        }
+
+        // MARK: Part A - 100% Keyboard-Only Feature Execution (0 Mouse Events)
+        model.prepareForSummon(mode: .launcher, previousApp: nil)
+        panel.presentAtCursorScreen(
+            width: model.desiredPanelWidth,
+            height: model.desiredPanelHeight,
+            zoomScale: 1.0,
+            normalizedTopY: 0.90,
+            reduceMotion: true,
+            preferredFocusIdentifier: "launcher",
+            animated: false
+        )
+        panel.zoomHostView.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+
+        // 1. Pasted Chip: ⌘E expands chip; backspace removes chip
+        let longURL = "https://x.com/dotey/status/2129132435556241641?a=sABktF02Sp4KEto8Gq4&s=46"
+        guard let extraction = ComposerPastedChip.evaluatePaste(longURL), !extraction.chips.isEmpty else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: expected long URL to produce SmartPastedChip\n", stderr)
+            return false
+        }
+        model.appendLauncherPastedChips(extraction.chips)
+        guard model.launcherPastedChips.count == 1 else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: pasted chip was not appended\n", stderr)
+            return false
+        }
+        guard model.handlePanelKeyCommand(keyCode: 14, charactersIgnoringModifiers: "e", modifiers: .command, isEditingText: true),
+              model.launcherPastedChips.isEmpty,
+              model.launcherQuery.contains("2129132435556241641")
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘E did not expand pasted chip\n", stderr)
+            return false
+        }
+        model.clearLauncherComposer()
+        model.appendLauncherPastedChips(extraction.chips)
+        guard model.removeLastLauncherPastedChip(), model.launcherPastedChips.isEmpty else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: backspace chip removal failed\n", stderr)
+            return false
+        }
+
+        // 2. Agent Compose (`? 帮我排查进程`): Tab, ⇧⌘E, ⇧⌘T, and ⌘K action popover
+        model.launcherQuery = "? 帮我排查进程"
+        RunLoop.current.run(until: Date().addingTimeInterval(0.03))
+        guard model.isAgentComposeIntent, !model.currentContextualActions.isEmpty else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: Agent Compose ⌘K contextual actions empty\n", stderr)
+            return false
+        }
+        let initialRoute = model.launcherAgentRoute
+        model.handleTab(shiftPressed: false)
+        let toggledRoute = model.launcherAgentRoute
+        model.handleTab(shiftPressed: true)
+        guard toggledRoute != initialRoute, model.launcherAgentRoute == initialRoute else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: Tab did not toggle Agent Compose route\n", stderr)
+            return false
+        }
+        let initialHarness = model.preferences.preferredHarness
+        guard model.handlePanelKeyCommand(keyCode: 14, charactersIgnoringModifiers: "e", modifiers: [.command, .shift], isEditingText: true),
+              model.preferences.preferredHarness != initialHarness
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⇧⌘E did not cycle preferred harness\n", stderr)
+            return false
+        }
+        let initialEffort = model.preferences.reasoningEffort
+        guard model.handlePanelKeyCommand(keyCode: 17, charactersIgnoringModifiers: "t", modifiers: [.command, .shift], isEditingText: true),
+              model.preferences.reasoningEffort != initialEffort
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⇧⌘T did not cycle reasoning effort\n", stderr)
+            return false
+        }
+        guard model.handlePanelKeyCommand(keyCode: 40, charactersIgnoringModifiers: "k", modifiers: .command, isEditingText: true),
+              model.isActionsPopoverOpen
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘K did not open contextual actions in Agent Compose\n", stderr)
+            return false
+        }
+        model.handleReturn(commandModifier: false)
+        guard !model.isActionsPopoverOpen, model.launcherAgentRoute != initialRoute else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ↵ in Agent Compose ⌘K did not execute first action\n", stderr)
+            return false
+        }
+        model.handleEscape()
+        guard model.launcherQuery.isEmpty else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: Esc did not clear Agent Compose query\n", stderr)
+            return false
+        }
+
+        // 3. Running Stage: enter via arrow + Return -> ⌘O opens Cockpit, ⌘. stops worker, Esc returns idle
+        var enteredRunning = false
+        for _ in 0..<model.visibleLauncherTrayItems.count {
+            if case .runningWorker = model.selectedLauncherTrayItem {
+                model.handleReturn(commandModifier: false)
+                enteredRunning = true
+                break
+            }
+            model.moveSelection(delta: 1)
+        }
+        guard enteredRunning,
+              case .running(let runningWorkerID) = model.launcherStageMode,
+              !model.currentContextualActions.isEmpty
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: failed to enter .running stage via keyboard\n", stderr)
+            return false
+        }
+        guard model.handlePanelKeyCommand(keyCode: 31, charactersIgnoringModifiers: "o", modifiers: .command, isEditingText: true),
+              cockpitOpenCount == 1
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘O in .running stage did not trigger onOpenCockpit\n", stderr)
+            return false
+        }
+        guard model.handlePanelKeyCommand(keyCode: 47, charactersIgnoringModifiers: ".", modifiers: .command, isEditingText: true),
+              model.cancelledWorkersInStage[runningWorkerID] != nil
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘. in .running stage did not stop active worker\n", stderr)
+            return false
+        }
+        model.handleEscape()
+        guard model.launcherStageMode == .idle else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: Esc from .running did not return to .idle\n", stderr)
+            return false
+        }
+
+        // 4. Fast Stage: ⌘S saves permanent memory fact, ⌘1 opens first citation
+        let citationPath = scratchDir.appendingPathComponent("note-citation.md").path
+        try? "# 测试引用笔记\n- 关键内容".write(toFile: citationPath, atomically: true, encoding: .utf8)
+        model.launcherStageMode = .fast
+        model.assistantInlineMode = .answered
+        model.lastFastQuery = "零鼠标测试速答"
+        model.assistantAnswerMarkdown = "这是通过纯键盘触发保存到长期记忆的速答结论。"
+        model.assistantSourceCitations = [
+            CockpitNoteCitation(id: "cite-1", title: "引用笔记", dateLabel: "12-06", filePath: citationPath)
+        ]
+        guard !model.currentContextualActions.isEmpty else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: .fast stage ⌘K contextual actions empty\n", stderr)
+            return false
+        }
+        let initialFactCount = ((try? fm.contentsOfDirectory(atPath: model.memoryVault.factsDirectoryURL.path)) ?? []).count
+        guard model.handlePanelKeyCommand(keyCode: 1, charactersIgnoringModifiers: "s", modifiers: .command, isEditingText: true) else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘S in .fast stage rejected\n", stderr)
+            return false
+        }
+        for _ in 0..<20 {
+            let count = ((try? fm.contentsOfDirectory(atPath: model.memoryVault.factsDirectoryURL.path)) ?? []).count
+            if count > initialFactCount { break }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.025))
+        }
+        let updatedFactCount = ((try? fm.contentsOfDirectory(atPath: model.memoryVault.factsDirectoryURL.path)) ?? []).count
+        guard updatedFactCount > initialFactCount else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘S in .fast stage did not write memory fact\n", stderr)
+            return false
+        }
+        guard model.handlePanelKeyCommand(keyCode: 18, charactersIgnoringModifiers: "1", modifiers: .command, isEditingText: true),
+              openedFileURLs.last?.path == citationPath
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘1 in .fast stage did not open first citation\n", stderr)
+            return false
+        }
+        model.handleEscape()
+
+        // 5. Recall & Action Approval Stage: ⌘↵ approves act1, ⌘I ignores act2, ⌘G guardrails act3, ⌘D marks read
+        let act1 = ProposedAction(title: "安全回显", command: "echo kooro_approved_ok", targetEntity: "echo-test", isDestructive: false)
+        let act2 = ProposedAction(title: "跳过动作", command: "echo skip", targetEntity: "skip-test", isDestructive: false)
+        let act3 = ProposedAction(title: "禁止触碰库", command: "rm -rf /tmp/fake", targetEntity: "prod-db", isDestructive: true)
+        let seededApprovalEntry = TimelineEntry(
+            kind: .assistant,
+            text: "### 键盘审批门禁测试\n验证允许/跳过/别碰此项均可纯键盘完成。",
+            viaLauncher: true,
+            engineBadge: "Claude",
+            proposedActions: [act1, act2, act3]
+        )
+        model.timelineStore.append(seededApprovalEntry)
+        model.timelineEntries = model.timelineStore.entries
+        model.launcherStageMode = .recall(entryID: seededApprovalEntry.id)
+        guard !model.currentContextualActions.isEmpty else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: .recall stage ⌘K contextual actions empty\n", stderr)
+            return false
+        }
+        // ⌘↵ approves first pending action
+        model.handleReturn(commandModifier: true)
+        for _ in 0..<40 {
+            if model.timelineEntries.first(where: { $0.id == seededApprovalEntry.id })?.actionResolutions[act1.id] == .approved {
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.025))
+        }
+        guard model.timelineEntries.first(where: { $0.id == seededApprovalEntry.id })?.actionResolutions[act1.id] == .approved else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘↵ did not approve first pending action\n", stderr)
+            return false
+        }
+        // ⌘I ignores next pending action
+        guard model.handlePanelKeyCommand(keyCode: 34, charactersIgnoringModifiers: "i", modifiers: .command, isEditingText: true),
+              model.timelineEntries.first(where: { $0.id == seededApprovalEntry.id })?.actionResolutions[act2.id] == .ignored
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘I did not ignore second pending action\n", stderr)
+            return false
+        }
+        // ⌘G guardrails third pending action into GUARDRAILS.md
+        guard model.handlePanelKeyCommand(keyCode: 5, charactersIgnoringModifiers: "g", modifiers: .command, isEditingText: true),
+              model.timelineEntries.first(where: { $0.id == seededApprovalEntry.id })?.actionResolutions[act3.id] == .guardrailed,
+              model.memoryVault.readGuardrails().contains("prod-db")
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘G did not guardrail third pending action into GUARDRAILS.md\n", stderr)
+            return false
+        }
+        // ⌘D marks entry read and returns to idle
+        guard model.handlePanelKeyCommand(keyCode: 2, charactersIgnoringModifiers: "d", modifiers: .command, isEditingText: true),
+              model.dismissedLauncherTrayEntryIDs.contains(seededApprovalEntry.id),
+              model.launcherStageMode == .idle
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘D did not archive recall entry\n", stderr)
+            return false
+        }
+
+        // 6. Meeting Stage: ⌘O opens Cockpit, ⇧⌘P opens privacy settings
+        model.launcherStageMode = .meeting
+        model.meetingErrorMessage = "麦克风未授权"
+        guard !model.currentContextualActions.isEmpty else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: .meeting stage ⌘K contextual actions empty\n", stderr)
+            return false
+        }
+        guard model.handlePanelKeyCommand(keyCode: 31, charactersIgnoringModifiers: "o", modifiers: .command, isEditingText: true),
+              cockpitOpenCount == 2
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘O in .meeting stage did not trigger onOpenCockpit\n", stderr)
+            return false
+        }
+        guard model.handlePanelKeyCommand(keyCode: 35, charactersIgnoringModifiers: "p", modifiers: [.command, .shift], isEditingText: true),
+              openedExternalURLs.last?.absoluteString.contains("Privacy_Microphone") == true
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⇧⌘P in .meeting stage did not trigger openMeetingPrivacySettings\n", stderr)
+            return false
+        }
+        model.meetingErrorMessage = nil
+        model.handleEscape()
+
+        // 7. Clipboard Stage via ⇧⌘V: Tab cycles filter, ⌘P toggles pin, Esc returns to Launcher; ⌘, opens Settings
+        guard model.handlePanelKeyCommand(keyCode: 9, charactersIgnoringModifiers: "v", modifiers: [.command, .shift], isEditingText: true),
+              model.surfaceMode == .clipboard
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⇧⌘V did not enter Clipboard stage\n", stderr)
+            return false
+        }
+        let initialFilter = model.clipboardFilter
+        model.handleTab(shiftPressed: false)
+        guard model.clipboardFilter != initialFilter else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: Tab did not cycle Clipboard filter\n", stderr)
+            return false
+        }
+        model.clipboardFilter = .all
+        RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        let pinnedBefore = model.selectedClipboardEntry?.isPinned ?? false
+        guard model.handlePanelKeyCommand(keyCode: 35, charactersIgnoringModifiers: "p", modifiers: .command, isEditingText: true),
+              (model.selectedClipboardEntry?.isPinned ?? pinnedBefore) != pinnedBefore
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘P did not toggle pin in Clipboard stage\n", stderr)
+            return false
+        }
+        guard model.handlePanelKeyCommand(keyCode: 43, charactersIgnoringModifiers: ",", modifiers: .command, isEditingText: true),
+              settingsOpenCount == 1
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: ⌘, did not trigger onOpenSettings\n", stderr)
+            return false
+        }
+        model.handleEscape()
+        guard model.surfaceMode == .launcher else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: Esc did not return from Clipboard to Launcher\n", stderr)
+            return false
+        }
+
+        // MARK: Part B - Mouse Coexistence, Focus Preservation & 48pt Shadow Gutter Check at 1.35x Zoom
+        model.setUIZoomScale(1.35, showToast: false)
+        model.launcherStageMode = .idle
+        model.launcherQuery = ""
+        model.selectedLauncherIndex = 0
+        panel.presentAtCursorScreen(
+            width: model.desiredPanelWidth,
+            height: model.desiredPanelHeight,
+            zoomScale: 1.35,
+            normalizedTopY: 0.90,
+            reduceMotion: true,
+            preferredFocusIdentifier: "launcher",
+            animated: false
+        )
+        panel.zoomHostView.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+
+        func scaledWinPoint(cardX: CGFloat, cardY: CGFloat) -> NSPoint {
+            let gutter = LauncherPanel.shadowGutter
+            return NSPoint(
+                x: (gutter + cardX) * panel.currentEffectiveScale,
+                y: panel.frame.height - (gutter + cardY) * panel.currentEffectiveScale
+            )
+        }
+
+        // Stationary cursor over Row 3 must NOT steal keyboard selection (index 0)
+        let stationaryPt = scaledWinPoint(cardX: 200, cardY: 8 + 51 + 6 + (46 * 3) + 18)
+        if let stationaryEv = NSEvent.mouseEvent(
+            with: .mouseMoved,
+            location: stationaryPt,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: panel.windowNumber,
+            context: nil,
+            eventNumber: 901,
+            clickCount: 0,
+            pressure: 0
+        ) {
+            for ta in hostingView.trackingAreas {
+                (ta.owner as? NSResponder)?.mouseMoved(with: stationaryEv)
+            }
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        guard model.selectedLauncherIndex == 0 else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: stationary cursor stole selection (\(model.selectedLauncherIndex))\n", stderr)
+            return false
+        }
+
+        // Verify 48pt outer shadowGutter does not intercept pointer clicks with buttons or text fields
+        let gutterPt = NSPoint(x: 12, y: 12)
+        if let gutterHit = panel.contentView?.hitTest(gutterPt),
+           gutterHit is NSButton || gutterHit is NSTextView
+        {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: outer 48pt shadowGutter captured hitTest (\(gutterHit))\n", stderr)
+            return false
+        }
+
+        panel.orderOut(nil)
+        model.onPanelSizeNeeded = nil
+        model.onPanelHeightNeeded = nil
+
+        // Verify zoom hover/tap routing + post-click keyboard focus/navigation on fresh showcase state
+        let coexistenceDir = scratchDir.appendingPathComponent("coexistence", isDirectory: true)
+        try? fm.createDirectory(at: coexistenceDir, withIntermediateDirectories: true)
+        let (coexistenceModel, _) = makeShowcaseModel(scratchDir: coexistenceDir, isSnapshotMode: false)
+        coexistenceModel.updatePreferences { $0.materialStyle = .liquidGlass }
+        guard verifyZoomedMouseSelectionAlignment(model: coexistenceModel) else {
+            return false
+        }
+        // After mouse hover & click tests, keyboard navigation & Esc still function without mouse re-focus
+        coexistenceModel.moveSelection(delta: 1)
+        guard coexistenceModel.selectedLauncherIndex == 1 else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: arrow navigation failed after mouse coexistence\n", stderr)
+            return false
+        }
+        coexistenceModel.handleEscape()
+        guard coexistenceModel.launcherStageMode == .idle else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: Esc did not restore idle stage after mouse coexistence\n", stderr)
+            return false
+        }
+
+        print("UIUX_ZERO_MOUSE_ONLY_OK: verified 7 stages via keyboard-only chords + ⌘K + focus preservation")
+        return true
+    }
+
     // MARK: - `--render-snapshots <dir>`
 
     static func runRenderSnapshots(outputDirectory: String) -> Int32 {
         // Initialize AppKit headless context so NSWorkspace icons & fonts render crisply
         _ = NSApplication.shared
-        NSApp.setActivationPolicy(.prohibited)
+        if NSApp.activationPolicy() != .accessory {
+            NSApp.setActivationPolicy(.prohibited)
+        }
 
         let outURL = URL(fileURLWithPath: outputDirectory, isDirectory: true)
         let scratchDir = FileManager.default.temporaryDirectory

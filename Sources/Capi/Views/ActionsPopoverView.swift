@@ -106,6 +106,7 @@ struct ActionsPopoverView: View {
                     )
                 )
                 .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
+                .capiKeyboardBinding("↑/↓ · ↵")
                 .onHover { inside in
                     if inside {
                         onHover(index)

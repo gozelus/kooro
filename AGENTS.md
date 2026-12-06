@@ -14,9 +14,10 @@ All coding agents and pull-request contributors working in this repository MUST 
   - Row 2 (`后台` | `快答`, engine/model pill, effort pill, `↑` send circle) in [`LauncherSearchWellView.swift`](Sources/Capi/Views/Launcher/LauncherSearchWellView.swift) must use native soft translucent capsules (`spotlightMenuPill` + AppKit `NSMenu` popup; `capiGlassPillButton`) with **at most 1** prominent `#007AFF` CTA (`prominent: true`).
   - Forbidden on floating glass panels: `.pickerStyle(.segmented)`, `.menuStyle(.borderlessButton)`, `.capiSystemButton`, and snapshot-only pill forks (`snapshotScopePill`).
 
-## 3. Keyboard-First Product Philosophy
-- Never add persistent mouse-click nag bars or context banners (`frontmostContextBar`, `"点击附带"`, `"Click to attach"`, `"请用鼠标"`).
-- All interactive elements in [`RootLauncherView.swift`](Sources/Capi/Views/RootLauncherView.swift) and `Sources/Capi/Views/Launcher/` must be keyboard-accessible `Button`s, never raw `.onTapGesture`.
+## 3. Keyboard-First & Zero Mouse-Only Policy
+- **Zero Mouse-Only Features**: Every interactive control across `Launcher`, `Clipboard`, `ActionsPopover`, and stage views MUST have a real keyboard shortcut wired in [`CapiAppModel.handlePanelKeyCommand`](Sources/Capi/State/CapiAppModel.swift), universal `⌘K` contextual action coverage (`currentContextualActions`), and an explicit `.capiKeyboardBinding("...")` modifier ([`FlexokiTheme.swift`](Sources/Capi/Theme/FlexokiTheme.swift)). Enforced statically by `UIUXPhilosophyGateTests.testZeroMouseOnlyInteractiveControls` (balanced-brace AST scan over all `Button`s) and behaviorally across 7 stages in `--verify-uiux-gates` (`verifyZeroMouseOnlyAndMouseCoexistenceGate`).
+- Never add persistent mouse-click nag bars or context banners (`frontmostContextBar`, `"点击附带"`, `"点击"`, `"Click"`, `"请用鼠标"`).
+- All interactive elements in [`RootLauncherView.swift`](Sources/Capi/Views/RootLauncherView.swift), `Sources/Capi/Views/Launcher/`, [`ExpandingComposerField.swift`](Sources/Capi/Views/ExpandingComposerField.swift), [`ClipboardHistoryView.swift`](Sources/Capi/Views/ClipboardHistoryView.swift), [`ActionsPopoverView.swift`](Sources/Capi/Views/ActionsPopoverView.swift), and [`MenuBarCockpitView.swift`](Sources/Capi/Views/Assistant/MenuBarCockpitView.swift) must be keyboard-accessible `Button`s, never `.onTapGesture`, `TapGesture(`, `.onLongPressGesture`, or hover-gated buttons.
 
 ## 4. Native Spotlight Zero-Jitter Motion & Top-Pinned Geometry
 - **Zero Raw Animations in Views**: `Sources/Capi/Views/**` must NEVER contain raw `.spring(...)`, `.easeInOut(...)`, `.easeOut(...)`, `.linear(...)`, etc. Route every view animation through [`CapiMotion`](Sources/Capi/Theme/FlexokiTheme.swift).

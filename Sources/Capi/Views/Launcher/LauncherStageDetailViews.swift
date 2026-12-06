@@ -162,16 +162,17 @@ struct LauncherRunningStageView: View {
                 HStack(spacing: 6.z(z)) {
                     headPill(
                         title: "↗ 驾驶舱",
+                        shortcut: "⌘O",
                         resolvedSurface: resolvedSurface,
                         increaseContrast: increaseContrast
                     ) {
-                        model.onDismissPanel?()
-                        model.onOpenCockpit?()
+                        model.openCockpitFromLauncher()
                     }
 
                     headPill(
                         title: isStopped ? "已停止" : "停止",
                         isDisabled: isStopped,
+                        shortcut: "⌘.",
                         resolvedSurface: resolvedSurface,
                         increaseContrast: increaseContrast
                     ) {
@@ -408,6 +409,7 @@ struct LauncherRunningStageView: View {
     private func headPill(
         title: String,
         isDisabled: Bool = false,
+        shortcut: String,
         resolvedSurface: LauncherSurfacePalette,
         increaseContrast: Bool,
         action: @escaping () -> Void
@@ -433,6 +435,7 @@ struct LauncherRunningStageView: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(StagePillButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
+        .capiKeyboardBinding(shortcut)
         .disabled(isDisabled)
     }
 }
@@ -575,6 +578,7 @@ struct LauncherFastStageView: View {
                     if model.isStreamingInlineAnswer {
                         pillButton(
                             title: "停止",
+                            shortcut: "⌘.",
                             resolvedSurface: resolvedSurface,
                             increaseContrast: increaseContrast
                         ) {
@@ -585,6 +589,7 @@ struct LauncherFastStageView: View {
                         if !model.assistantAnswerMarkdown.isEmpty {
                             pillButton(
                                 title: "存入记忆",
+                                shortcut: "⌘S",
                                 resolvedSurface: resolvedSurface,
                                 increaseContrast: increaseContrast
                             ) {
@@ -597,6 +602,7 @@ struct LauncherFastStageView: View {
 
                             pillButton(
                                 title: "复制",
+                                shortcut: "⇧⌘C",
                                 resolvedSurface: resolvedSurface,
                                 increaseContrast: increaseContrast
                             ) {
@@ -608,6 +614,7 @@ struct LauncherFastStageView: View {
                         if !model.lastFastQuery.isEmpty {
                             pillButton(
                                 title: "转后台 ⌘↵",
+                                shortcut: "⌘↵",
                                 resolvedSurface: resolvedSurface,
                                 increaseContrast: increaseContrast
                             ) {
@@ -667,7 +674,7 @@ struct LauncherFastStageView: View {
 
             if !model.assistantSourceCitations.isEmpty {
                 HStack(spacing: 6.z(z)) {
-                    ForEach(model.assistantSourceCitations.prefix(3)) { citation in
+                    ForEach(Array(model.assistantSourceCitations.prefix(3).enumerated()), id: \.element.id) { idx, citation in
                         Button {
                             model.openFileAtPath(citation.filePath)
                         } label: {
@@ -701,6 +708,7 @@ struct LauncherFastStageView: View {
                             .contentShape(Capsule())
                         }
                         .buttonStyle(StagePillButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
+                        .capiKeyboardBinding("⌘\(idx + 1)")
                     }
                     Spacer(minLength: 0)
                 }
@@ -715,6 +723,7 @@ struct LauncherFastStageView: View {
 
     private func pillButton(
         title: String,
+        shortcut: String,
         resolvedSurface: LauncherSurfacePalette,
         increaseContrast: Bool,
         action: @escaping () -> Void
@@ -739,6 +748,7 @@ struct LauncherFastStageView: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(StagePillButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
+        .capiKeyboardBinding(shortcut)
     }
 }
 
@@ -806,6 +816,7 @@ struct LauncherRecallStageView: View {
             HStack(spacing: 6.z(z)) {
                 recallHeadPill(
                     title: "存入记忆",
+                    shortcut: "⌘S",
                     resolvedSurface: resolvedSurface,
                     increaseContrast: increaseContrast
                 ) {
@@ -815,6 +826,7 @@ struct LauncherRecallStageView: View {
                 if let path = entry.sourceFilePath, !path.isEmpty {
                     recallHeadPill(
                         title: "↗ 原文",
+                        shortcut: "⌘O",
                         resolvedSurface: resolvedSurface,
                         increaseContrast: increaseContrast
                     ) {
@@ -823,6 +835,7 @@ struct LauncherRecallStageView: View {
                 } else {
                     recallHeadPill(
                         title: "复制",
+                        shortcut: "⇧⌘C",
                         resolvedSurface: resolvedSurface,
                         increaseContrast: increaseContrast
                     ) {
@@ -832,6 +845,7 @@ struct LauncherRecallStageView: View {
 
                 recallHeadPill(
                     title: "已阅",
+                    shortcut: "⌘D",
                     resolvedSurface: resolvedSurface,
                     increaseContrast: increaseContrast
                 ) {
@@ -924,9 +938,11 @@ struct LauncherRecallStageView: View {
                                         reduceMotion: reduceMotion,
                                         isSnapshotMode: model.isSnapshotMode
                                     )
+                                    .capiKeyboardBinding("⌘↵")
 
                                     recallHeadPill(
                                         title: "跳过",
+                                        shortcut: "⌘I",
                                         resolvedSurface: resolvedSurface,
                                         increaseContrast: increaseContrast
                                     ) {
@@ -939,6 +955,7 @@ struct LauncherRecallStageView: View {
 
                                     recallHeadPill(
                                         title: "别碰此项",
+                                        shortcut: "⌘G",
                                         resolvedSurface: resolvedSurface,
                                         increaseContrast: increaseContrast
                                     ) {
@@ -1037,6 +1054,7 @@ struct LauncherRecallStageView: View {
 
     private func recallHeadPill(
         title: String,
+        shortcut: String,
         resolvedSurface: LauncherSurfacePalette,
         increaseContrast: Bool,
         action: @escaping () -> Void
@@ -1061,6 +1079,7 @@ struct LauncherRecallStageView: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(StagePillButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
+        .capiKeyboardBinding(shortcut)
     }
 }
 
@@ -1182,7 +1201,7 @@ struct LauncherMeetingStageView: View {
         if model.isFinalizingMeeting {
             return ("已完成采集", "正在生成纪要与待办")
         }
-        return ("未开始", "点击重试或授权麦克风")
+        return ("未开始", "按 Return 重试，或按 ⇧⌘P 授权麦克风")
     }
 
     private var transcriptSummary: (main: String, sub: String) {
@@ -1285,8 +1304,7 @@ struct LauncherMeetingStageView: View {
 
                 HStack(spacing: 6.z(z)) {
                     Button {
-                        model.onDismissPanel?()
-                        model.onOpenCockpit?()
+                        model.openCockpitFromLauncher()
                     } label: {
                         Text("↗ 驾驶舱")
                             .font(.system(size: 11.z(z), weight: .medium))
@@ -1307,6 +1325,7 @@ struct LauncherMeetingStageView: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(StagePillButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
+                    .capiKeyboardBinding("⌘O")
 
                     if model.isMeetingRecording && !model.isFinalizingMeeting {
                         Button("结束并生成纪要 ↵", role: .destructive) {
@@ -1319,6 +1338,7 @@ struct LauncherMeetingStageView: View {
                             reduceMotion: reduceMotion,
                             isSnapshotMode: model.isSnapshotMode
                         )
+                        .capiKeyboardBinding("↵")
                         .transition(CapiMotion.popTransition(reduceMotion: reduceMotion))
                     } else if !model.isFinalizingMeeting {
                         Button("重新开始") {
@@ -1331,6 +1351,7 @@ struct LauncherMeetingStageView: View {
                             reduceMotion: reduceMotion,
                             isSnapshotMode: model.isSnapshotMode
                         )
+                        .capiKeyboardBinding("↵")
                         .transition(CapiMotion.popTransition(reduceMotion: reduceMotion))
                     }
                 }
@@ -1389,24 +1410,23 @@ struct LauncherMeetingStageView: View {
 
                     Spacer(minLength: 6.z(z))
 
-                    if let privacyURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
-                        Button("隐私设置") {
-                            NSWorkspace.shared.open(privacyURL)
-                        }
-                        .font(.system(size: 10.5.z(z), weight: .medium))
-                        .buttonStyle(StagePillButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
-                        .foregroundStyle(resolvedSurface.accentSky)
-                        .padding(.horizontal, 8.z(z))
-                        .frame(height: 22.z(z))
-                        .background {
+                    Button("隐私设置") {
+                        model.openMeetingPrivacySettings()
+                    }
+                    .font(.system(size: 10.5.z(z), weight: .medium))
+                    .buttonStyle(StagePillButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
+                    .capiKeyboardBinding("⇧⌘P")
+                    .foregroundStyle(resolvedSurface.accentSky)
+                    .padding(.horizontal, 8.z(z))
+                    .frame(height: 22.z(z))
+                    .background {
+                        Capsule()
+                            .fill(resolvedSurface.pillBg)
+                    }
+                    .overlay {
+                        if increaseContrast {
                             Capsule()
-                                .fill(resolvedSurface.pillBg)
-                        }
-                        .overlay {
-                            if increaseContrast {
-                                Capsule()
-                                    .strokeBorder(resolvedSurface.pillBorderHC, lineWidth: 1)
-                            }
+                                .strokeBorder(resolvedSurface.pillBorderHC, lineWidth: 1)
                         }
                     }
                 }
