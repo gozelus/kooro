@@ -957,4 +957,200 @@ final class UIUXPhilosophyGateTests: XCTestCase {
 
         return failures
     }
+
+    // MARK: - Gate G-18: Zero Duplicate Loading Indicators & Pixel-Centered Single-Line Inputs
+
+    func testSingleLoadingAndInputVerticalAlignmentGate() throws {
+        let cockpit = try readSource("Sources/Capi/Views/Assistant/MenuBarCockpitView.swift")
+        let expandingComposer = try readSource("Sources/Capi/Views/ExpandingComposerField.swift")
+        let searchField = try readSource("Sources/Capi/Views/SearchTextField.swift")
+        let viewFiles = try swiftFiles(under: "Sources/Capi/Views").map { url in
+            (path: url.path, source: try String(contentsOf: url, encoding: .utf8))
+        }
+
+        let failures = Self.validateSingleLoadingAndInputAlignment(
+            cockpitSource: cockpit,
+            expandingComposerSource: expandingComposer,
+            searchFieldSource: searchField,
+            viewFiles: viewFiles
+        )
+        XCTAssertTrue(failures.isEmpty, "Gate G-18 failed:\n\(failures.joined(separator: "\n"))")
+    }
+
+    static func validateSingleLoadingAndInputAlignment(
+        cockpitSource: String,
+        expandingComposerSource: String,
+        searchFieldSource: String,
+        viewFiles: [(path: String, source: String)]
+    ) -> [String] {
+        var failures: [String] = []
+        let cockpitStripped = stripSwiftCommentsPreservingLines(cockpitSource)
+
+        // 1. Single-source-of-truth loading in MenuBarCockpitView
+        if !cockpitStripped.contains("backgroundOnlyWorkers") || !cockpitStripped.contains("streamingInlineWorker") {
+            failures.append("Gate G-18: MenuBarCockpitView must filter out streamingInlineWorker via backgroundOnlyWorkers to prevent duplicate loading cards")
+        }
+        if cockpitStripped.contains("!resolvedActiveWorkers.isEmpty") || cockpitStripped.contains("ForEach(resolvedActiveWorkers)") {
+            failures.append("Gate G-18: MenuBarCockpitView activeWorkersStrip must iterate backgroundOnlyWorkers instead of resolvedActiveWorkers")
+        }
+        for badFiller in ["正在 Auto 权限下读取记忆并执行推理", "Kooro 正在思考与输出"] {
+            if cockpitSource.contains(badFiller) {
+                failures.append("Gate G-18: Forbidden duplicate/filler loading copy '\(badFiller)' in MenuBarCockpitView")
+            }
+        }
+
+        // 2. Cockpit composer HStack vertical alignment & single-line threshold
+        if !cockpitStripped.contains("HStack(alignment: isSingleLineComposer ? .center : .bottom") {
+            failures.append("Gate G-18: MenuBarCockpitView composer HStack must use alignment: isSingleLineComposer ? .center : .bottom")
+        }
+        if let expandingIdx = cockpitStripped.range(of: "ExpandingComposerField(")?.lowerBound {
+            let startIdx = cockpitStripped.index(expandingIdx, offsetBy: -140, limitedBy: cockpitStripped.startIndex) ?? cockpitStripped.startIndex
+            let prefixWindow = String(cockpitStripped[startIdx..<expandingIdx])
+            if prefixWindow.contains("HStack(alignment: .bottom") {
+                failures.append("Gate G-18: MenuBarCockpitView bottomComposerSection must not hardcode HStack(alignment: .bottom) for single-line ExpandingComposerField")
+            }
+        }
+
+        // 3. ExpandingComposerField optical baseline centering in both typingAttributes & placeholder draw
+        let composerStripped = stripSwiftCommentsPreservingLines(expandingComposerSource)
+        if !composerStripped.contains("opticalBaselineOffset") {
+            failures.append("Gate G-18: CapiComposerTextView in ExpandingComposerField.swift must compute opticalBaselineOffset")
+        }
+        let baselineCount = composerStripped.components(separatedBy: ".baselineOffset: opticalBaselineOffset").count - 1
+        if baselineCount < 2 {
+            failures.append("Gate G-18: CapiComposerTextView must apply .baselineOffset: opticalBaselineOffset in both typingAttributes and draw(_:) placeholder (found \(baselineCount) uses)")
+        }
+
+        // 4. SearchTextField vertically centered cell class
+        let searchStripped = stripSwiftCommentsPreservingLines(searchFieldSource)
+        for req in ["class CapiCenteredTextFieldCell", "drawingRect(forBounds:", "edit(", "select(", "CapiCenteredTextFieldCell.self"] {
+            if !searchStripped.contains(req) {
+                failures.append("Gate G-18: SearchTextField.swift missing vertically centered NSTextFieldCell requirement '\(req)'")
+            }
+        }
+
+        // 5. Across all Views: forbid phantom single-branch conditional wrapper stacks inside non-zero spaced stacks
+        for file in viewFiles {
+            let clean = stripSwiftCommentsPreservingLines(file.source)
+            for hit in findPhantomWrapperStacksInSpacedParents(in: clean) {
+                failures.append("Gate G-18: Phantom empty conditional wrapper '\(hit.childKind)' inside spaced '\(hit.parentKind)' at \(file.path):\(hit.line) injects asymmetric gap")
+            }
+        }
+
+        return failures
+    }
+
+    private struct PhantomWrapperHit {
+        let parentKind: String
+        let childKind: String
+        let line: Int
+    }
+
+    private static func findPhantomWrapperStacksInSpacedParents(in source: String) -> [PhantomWrapperHit] {
+        let chars = Array(source)
+        let n = chars.count
+        var hits: [PhantomWrapperHit] = []
+
+        func isIdentChar(_ c: Character) -> Bool {
+            c.isLetter || c.isNumber || c == "_"
+        }
+
+        func lineNumber(at idx: Int) -> Int {
+            var line = 1
+            for k in 0..<min(idx, n) where chars[k] == "\n" { line += 1 }
+            return line
+        }
+
+        func matchStack(at idx: Int) -> (kind: String, args: String, bodyStart: Int, bodyEnd: Int, afterClose: Int)? {
+            for kind in ["VStack", "HStack", "ZStack"] {
+                let tok = Array(kind)
+                guard idx + tok.count <= n,
+                      (0..<tok.count).allSatisfy({ chars[idx + $0] == tok[$0] })
+                else { continue }
+                let prevOk = (idx == 0) || (!isIdentChar(chars[idx - 1]) && chars[idx - 1] != ".")
+                guard prevOk else { continue }
+                var j = idx + tok.count
+                guard j >= n || !isIdentChar(chars[j]) else { continue }
+                while j < n && chars[j].isWhitespace { j += 1 }
+                var args = ""
+                if j < n && chars[j] == "(" {
+                    let argEnd = skipBalanced(in: chars, from: j, open: "(", close: ")")
+                    args = String(chars[(j + 1)..<max(j + 1, argEnd - 1)])
+                    j = argEnd
+                    while j < n && chars[j].isWhitespace { j += 1 }
+                }
+                if j < n && chars[j] == "{" {
+                    let bodyEnd = skipBalanced(in: chars, from: j, open: "{", close: "}")
+                    return (kind, args, j + 1, max(j + 1, bodyEnd - 1), bodyEnd)
+                }
+            }
+            return nil
+        }
+
+        func isZeroSpacingArgs(_ args: String) -> Bool {
+            args.range(of: #"\bspacing\s*:\s*0(?:\.0+)?(?=\s*(?:,|$))"#, options: .regularExpression) != nil
+        }
+
+        func isSingleBranchConditionalOnly(bodyStart: Int, bodyEnd: Int) -> Bool {
+            var k = bodyStart
+            while k < bodyEnd && chars[k].isWhitespace { k += 1 }
+            guard k + 2 < bodyEnd, chars[k] == "i", chars[k + 1] == "f" else { return false }
+            let afterIf = chars[k + 2]
+            guard afterIf.isWhitespace || afterIf == "(" else { return false }
+            var cursor = k + 2
+            while cursor < bodyEnd {
+                let c = chars[cursor]
+                if c == "\"" {
+                    cursor = skipQuotedString(in: chars, from: cursor)
+                    continue
+                }
+                if c == "{" {
+                    break
+                }
+                cursor += 1
+            }
+            guard cursor < bodyEnd, chars[cursor] == "{" else { return false }
+            var tail = skipBalanced(in: chars, from: cursor, open: "{", close: "}")
+            while tail < bodyEnd && chars[tail].isWhitespace { tail += 1 }
+            return tail >= bodyEnd
+        }
+
+        func scanDirectChildren(ofParentKind parentKind: String, from bodyStart: Int, to bodyEnd: Int) {
+            var k = bodyStart
+            while k < bodyEnd {
+                let c = chars[k]
+                if c == "\"" {
+                    k = skipQuotedString(in: chars, from: k)
+                    continue
+                }
+                if c == "{" {
+                    k = skipBalanced(in: chars, from: k, open: "{", close: "}")
+                    continue
+                }
+                if c == "V" || c == "H" || c == "Z", let stack = matchStack(at: k) {
+                    if isSingleBranchConditionalOnly(bodyStart: stack.bodyStart, bodyEnd: stack.bodyEnd) {
+                        hits.append(PhantomWrapperHit(parentKind: parentKind, childKind: stack.kind, line: lineNumber(at: k)))
+                    }
+                    k = stack.afterClose
+                    continue
+                }
+                k += 1
+            }
+        }
+
+        var i = 0
+        while i < n {
+            if chars[i] == "\"" {
+                i = skipQuotedString(in: chars, from: i)
+                continue
+            }
+            if (chars[i] == "V" || chars[i] == "H"), let stack = matchStack(at: i) {
+                if !isZeroSpacingArgs(stack.args) {
+                    scanDirectChildren(ofParentKind: stack.kind, from: stack.bodyStart, to: stack.bodyEnd)
+                }
+            }
+            i += 1
+        }
+        return hits
+    }
 }

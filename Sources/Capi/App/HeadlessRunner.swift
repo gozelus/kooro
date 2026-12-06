@@ -534,9 +534,10 @@ enum HeadlessRunner {
         let ok5 = verifyZeroMouseOnlyAndMouseCoexistenceGate()
         let ok6 = verifySnapshotDeterminismGate()
         let ok7 = verifyMenuBarShortcutsAndPermissionToastGate()
+        let ok8 = verifySingleLoadingAndInputVerticalAlignmentGate()
 
-        guard ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 else {
-            fputs("UIUX_GATES_FAILED: typing=\(ok1) modeResize=\(ok2) scroll=\(ok3) rim=\(ok4) zeroMouseOnly=\(ok5) snapDet=\(ok6) menuAndToast=\(ok7)\n", stderr)
+        guard ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 else {
+            fputs("UIUX_GATES_FAILED: typing=\(ok1) modeResize=\(ok2) scroll=\(ok3) rim=\(ok4) zeroMouseOnly=\(ok5) snapDet=\(ok6) menuAndToast=\(ok7) singleLoadAndAlign=\(ok8)\n", stderr)
             return 1
         }
 
@@ -612,6 +613,602 @@ enum HeadlessRunner {
         delegate.model.statusToastStyle = .success
 
         print("UIUX_MENU_AND_TOAST_OK: menu bar shortcuts & warning toast verified")
+        return true
+    }
+
+    private struct AuditedCALayerFrame {
+        let rect: CGRect
+        let cornerRadius: CGFloat
+    }
+
+    private static func findNSViews<T: NSView>(of type: T.Type, in root: NSView) -> [T] {
+        var result: [T] = []
+        if let typed = root as? T {
+            result.append(typed)
+        }
+        for sub in root.subviews {
+            result.append(contentsOf: findNSViews(of: type, in: sub))
+        }
+        return result
+    }
+
+    private static func collectDeduplicatedCALayerFrames(in rootLayer: CALayer) -> [AuditedCALayerFrame] {
+        var seenKeys: Set<String> = []
+        var items: [AuditedCALayerFrame] = []
+
+        func walk(_ layer: CALayer) {
+            if !layer.isHidden, layer.opacity > 0.05 {
+                let rect = rootLayer.convert(layer.bounds, from: layer)
+                if rect.width > 1 && rect.height > 1 {
+                    let radius = layer.cornerRadius
+                    let key = "\(Int(rect.minX.rounded()))|\(Int(rect.minY.rounded()))|\(Int(rect.width.rounded()))|\(Int(rect.height.rounded()))|\(Int((radius * 2).rounded()))"
+                    if seenKeys.insert(key).inserted {
+                        items.append(AuditedCALayerFrame(rect: rect, cornerRadius: radius))
+                    }
+                }
+            }
+            for sub in layer.sublayers ?? [] {
+                walk(sub)
+            }
+        }
+
+        walk(rootLayer)
+        return items
+    }
+
+    private static func measureOpaqueGlyphVerticalSpan(in view: NSView) -> (minRow: Int, maxRow: Int, height: Int)? {
+        let w = max(1, Int(ceil(view.bounds.width)))
+        let h = max(1, Int(ceil(view.bounds.height)))
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: w,
+            pixelsHigh: h,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: w * 4,
+            bitsPerPixel: 32
+        ) else {
+            return nil
+        }
+
+        NSGraphicsContext.saveGraphicsState()
+        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else {
+            NSGraphicsContext.restoreGraphicsState()
+            return nil
+        }
+        NSGraphicsContext.current = ctx
+        view.displayIgnoringOpacity(view.bounds, in: ctx)
+        NSGraphicsContext.restoreGraphicsState()
+
+        guard let ptr = rep.bitmapData else { return nil }
+        var minRow = h
+        var maxRow = -1
+        for y in 0..<h {
+            for x in 0..<w {
+                let alpha = ptr[(y * w + x) * 4 + 3]
+                if alpha > 20 {
+                    if y < minRow { minRow = y }
+                    if y > maxRow { maxRow = y }
+                }
+            }
+        }
+        guard maxRow >= minRow else { return nil }
+        return (minRow, maxRow, h)
+    }
+
+    private static func verifySingleLoadingAndInputVerticalAlignmentGate() -> Bool {
+        let baseSample = MenuBarCockpitState.singleStreamSample
+        let workerOne = CockpitActiveWorker(
+            id: "w-1",
+            title: "我的电脑这会是不是很卡？",
+            harnessName: "Antigravity",
+            elapsedSeconds: 46,
+            livePreview: nil
+        )
+        let workerTwo = CockpitActiveWorker(
+            id: "w-2",
+            title: "整理今日邮件与日程变更",
+            harnessName: "Claude",
+            elapsedSeconds: 18,
+            livePreview: nil
+        )
+
+        func auditCockpitLoadingState(
+            label: String,
+            workers: [CockpitActiveWorker],
+            streamingID: String?,
+            streamingMarkdown: String?,
+            expectedProgressIndicators: Int,
+            expectedCancelCapsules: Int,
+            expectedTopStripCards: Int,
+            expectedInlineStreamCards: Int
+        ) -> Bool {
+            let state = MenuBarCockpitState(
+                agentConfig: baseSample.agentConfig,
+                tasks: [],
+                selectedTaskID: nil,
+                todos: baseSample.todos,
+                meeting: CockpitMeetingState(
+                    isRecording: false,
+                    isFinalizing: false,
+                    elapsedSeconds: 0,
+                    audioSourceLabel: "双轨",
+                    activeTitle: nil,
+                    liveTranscriptPreview: nil
+                ),
+                memoryFootprint: baseSample.memoryFootprint,
+                launcherShortcutLabel: baseSample.launcherShortcutLabel,
+                statusBanner: nil,
+                streamItems: [
+                    CockpitStreamItem(
+                        id: "u-turn-1",
+                        kind: .user,
+                        timestampLabel: "15:55",
+                        viaLauncher: false,
+                        markdownBody: "我的电脑这会是不是很卡？"
+                    )
+                ],
+                activeWorkers: workers,
+                liveStreamingMarkdown: streamingMarkdown,
+                liveStreamingEngineBadge: "Antigravity · Gemini",
+                guardrailsPreview: baseSample.guardrailsPreview,
+                statusBannerSeverity: .info,
+                liveStreamingEntryID: streamingID
+            )
+
+            let cockpitZoom = PanelZoomState(effectiveScale: 1.0)
+            var measuredH: CGFloat = 520
+            var panelRef: LauncherPanel?
+            let rootView = CockpitPanelRootView(
+                state: state,
+                palette: .dark,
+                surface: .smokedDark,
+                materialStyle: .liquidGlass,
+                callbacks: MenuBarCockpitCallbacks(),
+                isSnapshotMode: false,
+                zoomState: cockpitZoom,
+                onMeasuredHeight: { newH in
+                    measuredH = newH
+                    panelRef?.updateSizeKeepingTopCenter(width: 380, height: newH, zoomScale: 1.0)
+                }
+            )
+            .preferredColorScheme(.dark)
+
+            let hostingView = NSHostingView(rootView: rootView)
+            hostingView.wantsLayer = true
+            hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+            hostingView.appearance = NSAppearance(named: .darkAqua)
+
+            let panel = LauncherPanel(contentView: hostingView, zoomState: cockpitZoom)
+            panel.appearance = hostingView.appearance
+            panelRef = panel
+            defer {
+                panel.orderOut(nil)
+                panelRef = nil
+            }
+
+            panel.presentAnchoredBelowStatusItem(
+                statusButton: nil,
+                width: 380,
+                height: measuredH,
+                zoomScale: 1.0,
+                reduceMotion: true
+            )
+            hostingView.layoutSubtreeIfNeeded()
+            panel.displayIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.14))
+            panel.updateSizeKeepingTopCenter(width: 380, height: measuredH, zoomScale: 1.0)
+            hostingView.layoutSubtreeIfNeeded()
+            panel.displayIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+
+            let progressCount = findNSViews(of: NSProgressIndicator.self, in: hostingView)
+                .filter { !$0.isHiddenOrHasHiddenAncestor }
+                .count
+            let expectedProgress = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : expectedProgressIndicators
+            guard progressCount == expectedProgress else {
+                fputs(
+                    "UIUX_SINGLE_LOAD_FAIL (\(label)): expected \(expectedProgress) NSProgressIndicators, found \(progressCount)\n",
+                    stderr
+                )
+                return false
+            }
+
+            guard let rootLayer = hostingView.layer else {
+                fputs("UIUX_SINGLE_LOAD_FAIL (\(label)): hostingView.layer is nil\n", stderr)
+                return false
+            }
+            let dedupedLayers = collectDeduplicatedCALayerFrames(in: rootLayer)
+            let cancelCapsules = dedupedLayers.filter { item in
+                let r = item.rect
+                return abs(r.height - 20.0) <= 0.8
+                    && r.width >= 30.0 && r.width <= 62.0
+                    && item.cornerRadius >= 9.6
+            }
+            guard cancelCapsules.count == expectedCancelCapsules else {
+                fputs(
+                    "UIUX_SINGLE_LOAD_FAIL (\(label)): expected \(expectedCancelCapsules) cancel capsule(s), found \(cancelCapsules.count) (\(cancelCapsules.map { $0.rect }))\n",
+                    stderr
+                )
+                return false
+            }
+
+            let fullWidthLoadingCards = dedupedLayers.filter { item in
+                let r = item.rect
+                return abs(item.cornerRadius - 14.0) <= 0.8 && r.width >= 340.0
+            }
+            guard fullWidthLoadingCards.count == expectedCancelCapsules else {
+                fputs(
+                    "UIUX_SINGLE_LOAD_FAIL (\(label)): expected \(expectedCancelCapsules) 14pt loading card(s), found \(fullWidthLoadingCards.count) (\(fullWidthLoadingCards.map { $0.rect }))\n",
+                    stderr
+                )
+                return false
+            }
+
+            guard let streamScrollView = findNSScrollViews(in: hostingView).first else {
+                fputs("UIUX_SINGLE_LOAD_FAIL (\(label)): missing timeline NSScrollView\n", stderr)
+                return false
+            }
+            let scrollRect = hostingView.convert(streamScrollView.bounds, from: streamScrollView)
+            let topStripCards = fullWidthLoadingCards.filter { $0.rect.maxY <= scrollRect.minY + 4.0 }
+            let inlineStreamCards = fullWidthLoadingCards.filter { $0.rect.minY >= scrollRect.minY - 4.0 }
+            guard topStripCards.count == expectedTopStripCards,
+                  inlineStreamCards.count == expectedInlineStreamCards
+            else {
+                fputs(
+                    "UIUX_SINGLE_LOAD_FAIL (\(label)): expected topStrip=\(expectedTopStripCards) inlineStream=\(expectedInlineStreamCards), got topStrip=\(topStripCards.count) inlineStream=\(inlineStreamCards.count) scrollRect=\(scrollRect) cards=\(fullWidthLoadingCards.map { $0.rect })\n",
+                    stderr
+                )
+                return false
+            }
+            return true
+        }
+
+        // Case 1: Single active worker in thinking state -> ONLY inline streaming card (0 top strip, 1 inline card)
+        guard auditCockpitLoadingState(
+            label: "single-worker-thinking",
+            workers: [workerOne],
+            streamingID: "w-1",
+            streamingMarkdown: "",
+            expectedProgressIndicators: 0,
+            expectedCancelCapsules: 1,
+            expectedTopStripCards: 0,
+            expectedInlineStreamCards: 1
+        ) else { return false }
+
+        // Case 2: Single active worker in active streaming state -> ONLY inline streaming card (0 top strip, 1 inline card)
+        guard auditCockpitLoadingState(
+            label: "single-worker-streaming",
+            workers: [workerOne],
+            streamingID: "w-1",
+            streamingMarkdown: "正在检查 CPU 与内存压力…",
+            expectedProgressIndicators: 0,
+            expectedCancelCapsules: 1,
+            expectedTopStripCards: 0,
+            expectedInlineStreamCards: 1
+        ) else { return false }
+
+        // Case 3: Detached background worker (no inline turn) -> ONLY top strip (1 top strip, 0 inline card)
+        guard auditCockpitLoadingState(
+            label: "detached-worker-only",
+            workers: [workerOne],
+            streamingID: nil,
+            streamingMarkdown: nil,
+            expectedProgressIndicators: 1,
+            expectedCancelCapsules: 1,
+            expectedTopStripCards: 1,
+            expectedInlineStreamCards: 0
+        ) else { return false }
+
+        // Case 4: Two concurrent workers (1 background + 1 inline) -> 1 top strip + 1 inline card = 2 total, never 3
+        guard auditCockpitLoadingState(
+            label: "two-workers-background-plus-inline",
+            workers: [workerOne, workerTwo],
+            streamingID: "w-2",
+            streamingMarkdown: "",
+            expectedProgressIndicators: 1,
+            expectedCancelCapsules: 2,
+            expectedTopStripCards: 1,
+            expectedInlineStreamCards: 1
+        ) else { return false }
+
+        // Check B: Input & sibling button vertical alignment across Cockpit, Launcher & Clipboard at 1.0x and 1.4x zoom
+        for scale in [CGFloat(1.0), CGFloat(1.4)] {
+            // B1. Cockpit bottom composer alignment
+            do {
+                let cockpitZoom = PanelZoomState(effectiveScale: scale)
+                var measuredH: CGFloat = 500
+                var panelRef: LauncherPanel?
+                let rootView = CockpitPanelRootView(
+                    state: baseSample,
+                    palette: .dark,
+                    surface: .smokedDark,
+                    materialStyle: .liquidGlass,
+                    callbacks: MenuBarCockpitCallbacks(),
+                    isSnapshotMode: false,
+                    zoomState: cockpitZoom,
+                    onMeasuredHeight: { newH in
+                        measuredH = newH
+                        panelRef?.updateSizeKeepingTopCenter(width: 380, height: newH, zoomScale: scale)
+                    }
+                )
+                .preferredColorScheme(.dark)
+
+                let hostingView = NSHostingView(rootView: rootView)
+                hostingView.wantsLayer = true
+                hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+                hostingView.appearance = NSAppearance(named: .darkAqua)
+
+                let panel = LauncherPanel(contentView: hostingView, zoomState: cockpitZoom)
+                panel.appearance = hostingView.appearance
+                panelRef = panel
+                defer {
+                    panel.orderOut(nil)
+                    panelRef = nil
+                }
+
+                panel.presentAnchoredBelowStatusItem(
+                    statusButton: nil,
+                    width: 380,
+                    height: measuredH,
+                    zoomScale: scale,
+                    reduceMotion: true
+                )
+                RunLoop.current.run(until: Date().addingTimeInterval(0.14))
+                panel.updateSizeKeepingTopCenter(width: 380, height: measuredH, zoomScale: scale)
+                hostingView.layoutSubtreeIfNeeded()
+                panel.displayIfNeeded()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+
+                guard let inputField = findFocusableInputs(in: hostingView).first(where: { $0.inputFieldIdentifier == "cockpit" }),
+                      let rootLayer = hostingView.layer
+                else {
+                    fputs("UIUX_ALIGN_FAIL (cockpit@\(scale)x): missing cockpit input field\n", stderr)
+                    return false
+                }
+                let eff = panel.currentEffectiveScale
+                let inputView = inputField.backingViewForLayerAudit
+                let inputRect = hostingView.convert(inputView.bounds, from: inputView)
+                let layers = collectDeduplicatedCALayerFrames(in: rootLayer)
+
+                guard let composerCapsule = layers.first(where: { item in
+                    let r = item.rect
+                    return r.width >= 320 * eff
+                        && r.height >= 28 * eff && r.height <= 46 * eff
+                        && item.cornerRadius >= 14 * eff
+                        && r.contains(CGPoint(x: inputRect.midX, y: inputRect.midY))
+                }) else {
+                    fputs("UIUX_ALIGN_FAIL (cockpit@\(eff)x): missing single-line composer capsule around \(inputRect)\n", stderr)
+                    return false
+                }
+
+                guard let sendCircle = layers.first(where: { item in
+                    let r = item.rect
+                    return abs(r.width - 24 * eff) <= max(2.5, 2.5 * eff)
+                        && abs(r.height - 24 * eff) <= max(2.5, 2.5 * eff)
+                        && item.cornerRadius >= 11 * eff
+                        && composerCapsule.rect.contains(CGPoint(x: r.midX, y: r.midY))
+                }) else {
+                    fputs("UIUX_ALIGN_FAIL (cockpit@\(eff)x): missing 24pt send circle inside composer capsule \(composerCapsule.rect)\n", stderr)
+                    return false
+                }
+
+                let topGap = inputRect.minY - composerCapsule.rect.minY
+                let bottomGap = composerCapsule.rect.maxY - inputRect.maxY
+                let inputDelta = abs(inputRect.midY - composerCapsule.rect.midY)
+                let buttonDelta = abs(sendCircle.rect.midY - composerCapsule.rect.midY)
+                let pairDelta = abs(sendCircle.rect.midY - inputRect.midY)
+                let gapAsymmetry = abs(topGap - bottomGap)
+                guard inputDelta <= 1.5 * eff,
+                      buttonDelta <= 1.5 * eff,
+                      pairDelta <= 1.5 * eff,
+                      gapAsymmetry <= 2.0 * eff
+                else {
+                    fputs(
+                        "UIUX_ALIGN_FAIL (cockpit@\(eff)x): capsule=\(composerCapsule.rect) input=\(inputRect) send=\(sendCircle.rect) topGap=\(topGap) botGap=\(bottomGap) deltas=(\(inputDelta), \(buttonDelta), \(pairDelta))\n",
+                        stderr
+                    )
+                    return false
+                }
+            }
+
+            // B2. Launcher (idle + 1-line compose) & Clipboard search field vertical alignment
+            do {
+                let fm = FileManager.default
+                let scratchDir = fm.temporaryDirectory.appendingPathComponent("kooro-align-gate-\(UUID().uuidString)", isDirectory: true)
+                defer { try? fm.removeItem(at: scratchDir) }
+                try? fm.createDirectory(at: scratchDir, withIntermediateDirectories: true)
+
+                let (model, seededIDs) = makeShowcaseModel(scratchDir: scratchDir, isSnapshotMode: false)
+                model.updatePreferences { $0.materialStyle = .liquidGlass }
+                model.setUIZoomScale(Double(scale), showToast: false)
+
+                let zoomState = PanelZoomState(effectiveScale: scale)
+                let hostingView = NSHostingView(
+                    rootView: CapiPanelRootView(model: model, forcedColorScheme: .dark, zoomState: zoomState)
+                )
+                hostingView.wantsLayer = true
+                hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+                hostingView.appearance = NSAppearance(named: .darkAqua)
+
+                let panel = LauncherPanel(contentView: hostingView, zoomState: zoomState)
+                panel.appearance = hostingView.appearance
+                wirePanelSizingCallbacks(panel: panel, model: model)
+                defer {
+                    panel.orderOut(nil)
+                    model.onPanelSizeNeeded = nil
+                    model.onPanelHeightNeeded = nil
+                }
+
+                // Launcher idle -> clipboard pill vs input
+                model.prepareForSummon(mode: .launcher, previousApp: nil)
+                panel.presentAtCursorScreen(
+                    width: model.desiredPanelWidth,
+                    height: model.desiredPanelHeight,
+                    zoomScale: scale,
+                    normalizedTopY: 0.90,
+                    reduceMotion: true,
+                    preferredFocusIdentifier: "launcher",
+                    animated: false
+                )
+                hostingView.layoutSubtreeIfNeeded()
+                panel.displayIfNeeded()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+
+                guard let launcherInput = findFocusableInputs(in: hostingView).first(where: { $0.inputFieldIdentifier == "launcher" }),
+                      let rootLayer = hostingView.layer
+                else {
+                    fputs("UIUX_ALIGN_FAIL (launcher-idle@\(scale)x): missing launcher input\n", stderr)
+                    return false
+                }
+                let idleEff = panel.currentEffectiveScale
+                let launcherInputRect = hostingView.convert(launcherInput.backingViewForLayerAudit.bounds, from: launcherInput.backingViewForLayerAudit)
+                let idleLayers = collectDeduplicatedCALayerFrames(in: rootLayer)
+                guard let clipPill = idleLayers.first(where: { item in
+                    let r = item.rect
+                    return abs(r.height - 26 * idleEff) <= max(2.5, 2.5 * idleEff)
+                        && r.width >= 60 * idleEff
+                        && r.minX > launcherInputRect.maxX - 4
+                        && item.cornerRadius >= 12 * idleEff
+                        && abs(r.midY - launcherInputRect.midY) <= 12 * idleEff
+                }) else {
+                    fputs("UIUX_ALIGN_FAIL (launcher-idle@\(idleEff)x): missing trailing clipboard capsule near \(launcherInputRect)\n", stderr)
+                    return false
+                }
+                guard abs(clipPill.rect.midY - launcherInputRect.midY) <= 1.5 * idleEff else {
+                    fputs("UIUX_ALIGN_FAIL (launcher-idle@\(idleEff)x): clipPill=\(clipPill.rect) vs input=\(launcherInputRect)\n", stderr)
+                    return false
+                }
+
+                // Launcher stage 1-line compose -> Row 1 .send circle vs input
+                model.launcherStageMode = .recall(entryID: seededIDs.approvalEntryID)
+                model.launcherQuery = "补充说明"
+                hostingView.layoutSubtreeIfNeeded()
+                panel.displayIfNeeded()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.32))
+                hostingView.layoutSubtreeIfNeeded()
+                panel.displayIfNeeded()
+                let composeEff = panel.currentEffectiveScale
+                let composeInputRect = hostingView.convert(launcherInput.backingViewForLayerAudit.bounds, from: launcherInput.backingViewForLayerAudit)
+                let composeLayers = collectDeduplicatedCALayerFrames(in: rootLayer)
+                guard let launcherSendCircle = composeLayers.first(where: { item in
+                    let r = item.rect
+                    return abs(r.width - 24 * composeEff) <= max(2.5, 2.5 * composeEff)
+                        && abs(r.height - 24 * composeEff) <= max(2.5, 2.5 * composeEff)
+                        && r.minX > composeInputRect.maxX - 4
+                        && item.cornerRadius >= 11 * composeEff
+                        && abs(r.midY - composeInputRect.midY) <= 12 * composeEff
+                }) else {
+                    fputs("UIUX_ALIGN_FAIL (launcher-compose@\(composeEff)x): missing trailing send circle near \(composeInputRect)\n", stderr)
+                    return false
+                }
+                guard abs(launcherSendCircle.rect.midY - composeInputRect.midY) <= 1.5 * composeEff else {
+                    fputs("UIUX_ALIGN_FAIL (launcher-compose@\(composeEff)x): sendCircle=\(launcherSendCircle.rect) vs input=\(composeInputRect)\n", stderr)
+                    return false
+                }
+
+                // Clipboard header -> count badge capsule vs search field
+                model.launcherStageMode = .idle
+                model.launcherQuery = ""
+                model.enterClipboardHistory()
+                hostingView.layoutSubtreeIfNeeded()
+                panel.displayIfNeeded()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+                let clipEff = panel.currentEffectiveScale
+                guard let clipboardInput = findFocusableInputs(in: hostingView).first(where: { $0.inputFieldIdentifier == "clipboard" }) else {
+                    fputs("UIUX_ALIGN_FAIL (clipboard@\(clipEff)x): missing clipboard search field\n", stderr)
+                    return false
+                }
+                let clipboardInputRect = hostingView.convert(clipboardInput.backingViewForLayerAudit.bounds, from: clipboardInput.backingViewForLayerAudit)
+                let clipboardLayers = collectDeduplicatedCALayerFrames(in: rootLayer)
+                guard let countBadge = clipboardLayers.first(where: { item in
+                    let r = item.rect
+                    return abs(r.height - 22 * clipEff) <= max(2.5, 2.5 * clipEff)
+                        && r.minX > clipboardInputRect.maxX - 4
+                        && item.cornerRadius >= 10 * clipEff
+                        && abs(r.midY - clipboardInputRect.midY) <= 12 * clipEff
+                }) else {
+                    fputs("UIUX_ALIGN_FAIL (clipboard@\(clipEff)x): missing count capsule near \(clipboardInputRect)\n", stderr)
+                    return false
+                }
+                guard abs(countBadge.rect.midY - clipboardInputRect.midY) <= 1.5 * clipEff else {
+                    fputs("UIUX_ALIGN_FAIL (clipboard@\(clipEff)x): countBadge=\(countBadge.rect) vs input=\(clipboardInputRect)\n", stderr)
+                    return false
+                }
+            }
+        }
+
+        // Check C: Pixel-level glyph optical centering in CapiComposerTextView (placeholder & typed text) and CapiNativeTextField
+        for fontSize in [CGFloat(13.0), CGFloat(15.5)] {
+            let lineH = (fontSize * 1.42).rounded()
+
+            let placeholderView = CapiComposerTextView(frame: NSRect(x: 0, y: 0, width: 260, height: lineH))
+            placeholderView.updateStyling(
+                fontSize: fontSize,
+                kern: -0.16,
+                textColor: .white,
+                placeholderColor: .white,
+                caretColor: .white,
+                placeholder: "跟 Kooro 说点什么，或直接接着追问…"
+            )
+            placeholderView.layoutManager?.ensureLayout(for: placeholderView.textContainer!)
+
+            let typedView = CapiComposerTextView(frame: NSRect(x: 0, y: 0, width: 260, height: lineH))
+            typedView.string = "跟 Kooro 说点什么"
+            typedView.updateStyling(
+                fontSize: fontSize,
+                kern: -0.16,
+                textColor: .white,
+                placeholderColor: .white,
+                caretColor: .white,
+                placeholder: ""
+            )
+            typedView.layoutManager?.ensureLayout(for: typedView.textContainer!)
+
+            guard let phSpan = measureOpaqueGlyphVerticalSpan(in: placeholderView),
+                  let txSpan = measureOpaqueGlyphVerticalSpan(in: typedView)
+            else {
+                fputs("UIUX_PIXEL_ALIGN_FAIL (composer@\(fontSize)pt): unable to measure glyph bitmap span\n", stderr)
+                return false
+            }
+
+            let phMid = Double(phSpan.minRow + phSpan.maxRow + 1) / 2.0
+            let txMid = Double(txSpan.minRow + txSpan.maxRow + 1) / 2.0
+            let targetMid = Double(phSpan.height) / 2.0
+            guard abs(phMid - targetMid) <= 1.5,
+                  abs(txMid - targetMid) <= 1.5,
+                  abs(phMid - txMid) <= 1.0
+            else {
+                fputs(
+                    "UIUX_PIXEL_ALIGN_FAIL (composer@\(fontSize)pt): phMid=\(phMid) txMid=\(txMid) target=\(targetMid)\n",
+                    stderr
+                )
+                return false
+            }
+        }
+
+        let searchField = CapiNativeTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        searchField.isBordered = false
+        searchField.isBezeled = false
+        searchField.drawsBackground = false
+        searchField.font = NSFont.systemFont(ofSize: 15.5, weight: .regular)
+        searchField.textColor = .white
+        searchField.stringValue = "筛选剪贴板历史…"
+        guard let sfSpan = measureOpaqueGlyphVerticalSpan(in: searchField) else {
+            fputs("UIUX_PIXEL_ALIGN_FAIL (searchField): unable to measure glyph bitmap span\n", stderr)
+            return false
+        }
+        let sfMid = Double(sfSpan.minRow + sfSpan.maxRow + 1) / 2.0
+        let sfTarget = Double(sfSpan.height) / 2.0
+        guard abs(sfMid - sfTarget) <= 1.5 else {
+            fputs("UIUX_PIXEL_ALIGN_FAIL (searchField): sfMid=\(sfMid) target=\(sfTarget) span=(\(sfSpan.minRow)..\(sfSpan.maxRow)/\(sfSpan.height))\n", stderr)
+            return false
+        }
+
+        print("UIUX_SINGLE_LOAD_AND_ALIGN_OK: single loading strip/inline dedup + 1.0x/1.4x compositor symmetry + pixel glyph centering verified")
         return true
     }
 
