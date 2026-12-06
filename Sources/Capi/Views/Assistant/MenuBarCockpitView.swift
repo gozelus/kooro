@@ -532,48 +532,14 @@ struct MenuBarCockpitView: View {
                     }
                 }
 
-                if isSnapshotMode {
-                    HStack(spacing: 5.z(z)) {
-                        ForEach(config.supportedHarnesses) { harness in
-                            let isSelected = harness.id == config.selectedHarnessID
-                            Button {
-                                callbacks.onSelectHarness(harness.id)
-                            } label: {
-                                Text(harness.pickerTitle)
-                                    .font(.system(size: 11.z(z), weight: isSelected ? .semibold : .medium))
-                                    .foregroundStyle(isSelected ? resolvedInk : resolvedInk2)
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 8.z(z))
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 24.z(z))
-                                    .contentShape(Capsule())
-                            }
-                            .buttonStyle(
-                                CockpitPillButtonStyle(
-                                    surface: s,
-                                    isActive: isSelected,
-                                    isSnapshotMode: true,
-                                    shape: .capsule
-                                )
-                            )
-                        }
-                    }
-                } else {
-                    Picker(
-                        "执行引擎",
-                        selection: Binding(
-                            get: { config.selectedHarnessID },
-                            set: { callbacks.onSelectHarness($0) }
-                        )
-                    ) {
-                        ForEach(config.supportedHarnesses) { harness in
-                            Text(harness.pickerTitle).tag(harness.id)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .controlSize(.small)
-                }
+                brainSlidingCapsulePicker(
+                    options: config.supportedHarnesses,
+                    selectedID: config.selectedHarnessID,
+                    selectionNamespaceID: "cockpit-brain-harness-selection",
+                    title: \.pickerTitle,
+                    helpText: { _ in nil },
+                    onSelect: callbacks.onSelectHarness
+                )
             }
 
             VStack(alignment: .leading, spacing: 4.z(z)) {
@@ -585,54 +551,21 @@ struct MenuBarCockpitView: View {
                     }
                 }
                 .animation(
-                    isSnapshotMode ? nil : CapiMotion.emphasized(reduceMotion: reduceMotion),
+                    CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: isSnapshotMode),
                     value: config.selectedModelID
                 )
             }
 
             VStack(alignment: .leading, spacing: 4.z(z)) {
                 drawerSubheader("思考强度")
-                if isSnapshotMode {
-                    HStack(spacing: 5.z(z)) {
-                        ForEach(config.effortOptions) { effort in
-                            let isSelected = effort.id == config.selectedEffortID
-                            Button {
-                                callbacks.onSelectEffort(effort.id)
-                            } label: {
-                                Text(effort.shortLabel)
-                                    .font(.system(size: 11.z(z), weight: isSelected ? .semibold : .medium))
-                                    .foregroundStyle(isSelected ? resolvedInk : resolvedInk2)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 24.z(z))
-                                    .contentShape(Capsule())
-                            }
-                            .buttonStyle(
-                                CockpitPillButtonStyle(
-                                    surface: s,
-                                    isActive: isSelected,
-                                    isSnapshotMode: true,
-                                    shape: .capsule
-                                )
-                            )
-                            .help(effort.displayName)
-                        }
-                    }
-                } else {
-                    Picker(
-                        "思考强度",
-                        selection: Binding(
-                            get: { config.selectedEffortID },
-                            set: { callbacks.onSelectEffort($0) }
-                        )
-                    ) {
-                        ForEach(config.effortOptions) { effort in
-                            Text(effort.shortLabel).tag(effort.id)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .controlSize(.small)
-                }
+                brainSlidingCapsulePicker(
+                    options: config.effortOptions,
+                    selectedID: config.selectedEffortID,
+                    selectionNamespaceID: "cockpit-brain-effort-selection",
+                    title: \.shortLabel,
+                    helpText: { $0.displayName },
+                    onSelect: callbacks.onSelectEffort
+                )
             }
 
             HStack {
@@ -669,59 +602,108 @@ struct MenuBarCockpitView: View {
         )
     }
 
-    @ViewBuilder
-    private func brainModelChip(option: CockpitModelOption, isSelected: Bool) -> some View {
-        if isSnapshotMode {
-            Button {
-                callbacks.onSelectModel(option.id)
-            } label: {
-                Text(option.title)
-                    .font(.system(size: 11.z(z), weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? resolvedInk : resolvedInk2)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.horizontal, 8.z(z))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: 24.z(z))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(
-                CockpitPillButtonStyle(
-                    surface: s,
-                    isActive: isSelected,
-                    isSnapshotMode: true,
-                    shape: .capsule
+    private func brainSlidingCapsulePicker<Option: Identifiable>(
+        options: [Option],
+        selectedID: Option.ID,
+        selectionNamespaceID: String,
+        title: @escaping (Option) -> String,
+        helpText: @escaping (Option) -> String?,
+        onSelect: @escaping (Option.ID) -> Void
+    ) -> some View {
+        HStack(spacing: 2.z(z)) {
+            ForEach(options) { option in
+                let isSelected = option.id == selectedID
+                let button = Button {
+                    onSelect(option.id)
+                } label: {
+                    Text(title(option))
+                        .font(.system(size: 11.z(z), weight: .medium))
+                        .foregroundStyle(isSelected ? resolvedInk : resolvedInk2)
+                        .lineLimit(1)
+                        .padding(.horizontal, 8.z(z))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 22.z(z))
+                        .background {
+                            if isSelected {
+                                Capsule(style: .continuous)
+                                    .fill(s.pillActiveBg)
+                                    .overlay {
+                                        if isHighContrast {
+                                            Capsule(style: .continuous)
+                                                .strokeBorder(s.selectedRowStroke, lineWidth: 1)
+                                        }
+                                    }
+                                    .capiMatchedGeometry(
+                                        id: selectionNamespaceID,
+                                        in: brainDrawerNamespace,
+                                        enabled: !reduceMotion && !isSnapshotMode
+                                    )
+                            }
+                        }
+                        .contentShape(Capsule(style: .continuous))
+                }
+                .buttonStyle(
+                    CockpitGhostButtonStyle(
+                        surface: s,
+                        isSnapshotMode: isSnapshotMode,
+                        highlightOnHover: false
+                    )
                 )
-            )
-        } else {
-            Button {
-                callbacks.onSelectModel(option.id)
-            } label: {
-                Text(option.title)
-                    .font(.system(size: 11.z(z), weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .capiGlassPillButton(
-                prominent: false,
-                shape: .capsule,
-                tintKind: isSelected ? .accent : .neutral,
-                reduceMotion: reduceMotion,
-                isSnapshotMode: isSnapshotMode
-            )
-            .background {
-                if isSelected {
-                    Capsule()
-                        .fill(Color.accentColor.opacity(0.14))
-                        .capiMatchedGeometry(
-                            id: "cockpit-brain-model-selection",
-                            in: brainDrawerNamespace,
-                            enabled: !reduceMotion && !isSnapshotMode
-                        )
+                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
+
+                if let tip = helpText(option) {
+                    button.help(tip)
+                } else {
+                    button
                 }
             }
         }
+        .padding(2.z(z))
+        .background {
+            Capsule(style: .continuous)
+                .fill(s.pillBg)
+        }
+        .overlay {
+            if isHighContrast {
+                Capsule(style: .continuous)
+                    .strokeBorder(s.pillBorderHC, lineWidth: 1)
+            }
+        }
+        .animation(
+            CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: isSnapshotMode),
+            value: selectedID
+        )
+    }
+
+    private func brainModelChip(option: CockpitModelOption, isSelected: Bool) -> some View {
+        Button {
+            callbacks.onSelectModel(option.id)
+        } label: {
+            Text(option.title)
+                .font(.system(size: 11.z(z), weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .capiGlassPillButton(
+            prominent: false,
+            shape: .capsule,
+            tintKind: isSelected ? .accent : .neutral,
+            reduceMotion: reduceMotion,
+            isSnapshotMode: isSnapshotMode
+        )
+        .background {
+            if isSelected {
+                Capsule(style: .continuous)
+                    .fill(Color.accentColor.opacity(0.14))
+                    .capiMatchedGeometry(
+                        id: "cockpit-brain-model-selection",
+                        in: brainDrawerNamespace,
+                        enabled: !reduceMotion && !isSnapshotMode
+                    )
+            }
+        }
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
     }
 
     private var todosDrawer: some View {
