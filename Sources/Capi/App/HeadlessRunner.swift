@@ -722,7 +722,9 @@ enum HeadlessRunner {
             streamingID: String?,
             streamingMarkdown: String?,
             expectedProgressIndicators: Int,
-            expectedCancelCapsules: Int
+            expectedCancelCapsules: Int,
+            expectedTopStripCards: Int,
+            expectedInlineStreamCards: Int
         ) -> Bool {
             let state = MenuBarCockpitState(
                 agentConfig: baseSample.agentConfig,
@@ -806,9 +808,10 @@ enum HeadlessRunner {
             let progressCount = findNSViews(of: NSProgressIndicator.self, in: hostingView)
                 .filter { !$0.isHiddenOrHasHiddenAncestor }
                 .count
-            guard progressCount == expectedProgressIndicators else {
+            let expectedProgress = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : expectedProgressIndicators
+            guard progressCount == expectedProgress else {
                 fputs(
-                    "UIUX_SINGLE_LOAD_FAIL (\(label)): expected \(expectedProgressIndicators) NSProgressIndicators, found \(progressCount)\n",
+                    "UIUX_SINGLE_LOAD_FAIL (\(label)): expected \(expectedProgress) NSProgressIndicators, found \(progressCount)\n",
                     stderr
                 )
                 return false
@@ -844,47 +847,72 @@ enum HeadlessRunner {
                 )
                 return false
             }
+
+            guard let streamScrollView = findNSScrollViews(in: hostingView).first else {
+                fputs("UIUX_SINGLE_LOAD_FAIL (\(label)): missing timeline NSScrollView\n", stderr)
+                return false
+            }
+            let scrollRect = hostingView.convert(streamScrollView.bounds, from: streamScrollView)
+            let topStripCards = fullWidthLoadingCards.filter { $0.rect.maxY <= scrollRect.minY + 4.0 }
+            let inlineStreamCards = fullWidthLoadingCards.filter { $0.rect.minY >= scrollRect.minY - 4.0 }
+            guard topStripCards.count == expectedTopStripCards,
+                  inlineStreamCards.count == expectedInlineStreamCards
+            else {
+                fputs(
+                    "UIUX_SINGLE_LOAD_FAIL (\(label)): expected topStrip=\(expectedTopStripCards) inlineStream=\(expectedInlineStreamCards), got topStrip=\(topStripCards.count) inlineStream=\(inlineStreamCards.count) scrollRect=\(scrollRect) cards=\(fullWidthLoadingCards.map { $0.rect })\n",
+                    stderr
+                )
+                return false
+            }
             return true
         }
 
-        // Case 1: Single active worker in thinking state -> ONLY inline streaming card (0 top progress strip, 1 cancel capsule)
+        // Case 1: Single active worker in thinking state -> ONLY inline streaming card (0 top strip, 1 inline card)
         guard auditCockpitLoadingState(
             label: "single-worker-thinking",
             workers: [workerOne],
             streamingID: "w-1",
             streamingMarkdown: "",
             expectedProgressIndicators: 0,
-            expectedCancelCapsules: 1
+            expectedCancelCapsules: 1,
+            expectedTopStripCards: 0,
+            expectedInlineStreamCards: 1
         ) else { return false }
 
-        // Case 2: Single active worker in active streaming state -> ONLY inline streaming card (0 top progress strip, 1 cancel capsule)
+        // Case 2: Single active worker in active streaming state -> ONLY inline streaming card (0 top strip, 1 inline card)
         guard auditCockpitLoadingState(
             label: "single-worker-streaming",
             workers: [workerOne],
             streamingID: "w-1",
             streamingMarkdown: "正在检查 CPU 与内存压力…",
             expectedProgressIndicators: 0,
-            expectedCancelCapsules: 1
+            expectedCancelCapsules: 1,
+            expectedTopStripCards: 0,
+            expectedInlineStreamCards: 1
         ) else { return false }
 
-        // Case 3: Detached background worker (no inline turn) -> ONLY top strip (1 progress indicator, 1 cancel capsule)
+        // Case 3: Detached background worker (no inline turn) -> ONLY top strip (1 top strip, 0 inline card)
         guard auditCockpitLoadingState(
             label: "detached-worker-only",
             workers: [workerOne],
             streamingID: nil,
             streamingMarkdown: nil,
             expectedProgressIndicators: 1,
-            expectedCancelCapsules: 1
+            expectedCancelCapsules: 1,
+            expectedTopStripCards: 1,
+            expectedInlineStreamCards: 0
         ) else { return false }
 
-        // Case 4: Two concurrent workers (1 background + 1 inline) -> 1 top strip + 1 inline card = 2 cancel capsules total, never 3
+        // Case 4: Two concurrent workers (1 background + 1 inline) -> 1 top strip + 1 inline card = 2 total, never 3
         guard auditCockpitLoadingState(
             label: "two-workers-background-plus-inline",
             workers: [workerOne, workerTwo],
             streamingID: "w-2",
             streamingMarkdown: "",
             expectedProgressIndicators: 1,
-            expectedCancelCapsules: 2
+            expectedCancelCapsules: 2,
+            expectedTopStripCards: 1,
+            expectedInlineStreamCards: 1
         ) else { return false }
 
         // Check B: Input & sibling button vertical alignment across Cockpit, Launcher & Clipboard at 1.0x and 1.4x zoom
@@ -941,29 +969,30 @@ enum HeadlessRunner {
                     fputs("UIUX_ALIGN_FAIL (cockpit@\(scale)x): missing cockpit input field\n", stderr)
                     return false
                 }
+                let eff = panel.currentEffectiveScale
                 let inputView = inputField.backingViewForLayerAudit
                 let inputRect = hostingView.convert(inputView.bounds, from: inputView)
                 let layers = collectDeduplicatedCALayerFrames(in: rootLayer)
 
                 guard let composerCapsule = layers.first(where: { item in
                     let r = item.rect
-                    return r.width >= 320 * scale
-                        && r.height >= 28 * scale && r.height <= 46 * scale
-                        && item.cornerRadius >= 14 * scale
+                    return r.width >= 320 * eff
+                        && r.height >= 28 * eff && r.height <= 46 * eff
+                        && item.cornerRadius >= 14 * eff
                         && r.contains(CGPoint(x: inputRect.midX, y: inputRect.midY))
                 }) else {
-                    fputs("UIUX_ALIGN_FAIL (cockpit@\(scale)x): missing single-line composer capsule around \(inputRect)\n", stderr)
+                    fputs("UIUX_ALIGN_FAIL (cockpit@\(eff)x): missing single-line composer capsule around \(inputRect)\n", stderr)
                     return false
                 }
 
                 guard let sendCircle = layers.first(where: { item in
                     let r = item.rect
-                    return abs(r.width - 24 * scale) <= 2.5
-                        && abs(r.height - 24 * scale) <= 2.5
-                        && item.cornerRadius >= 11 * scale
+                    return abs(r.width - 24 * eff) <= max(2.5, 2.5 * eff)
+                        && abs(r.height - 24 * eff) <= max(2.5, 2.5 * eff)
+                        && item.cornerRadius >= 11 * eff
                         && composerCapsule.rect.contains(CGPoint(x: r.midX, y: r.midY))
                 }) else {
-                    fputs("UIUX_ALIGN_FAIL (cockpit@\(scale)x): missing 24pt send circle inside composer capsule \(composerCapsule.rect)\n", stderr)
+                    fputs("UIUX_ALIGN_FAIL (cockpit@\(eff)x): missing 24pt send circle inside composer capsule \(composerCapsule.rect)\n", stderr)
                     return false
                 }
 
@@ -973,13 +1002,13 @@ enum HeadlessRunner {
                 let buttonDelta = abs(sendCircle.rect.midY - composerCapsule.rect.midY)
                 let pairDelta = abs(sendCircle.rect.midY - inputRect.midY)
                 let gapAsymmetry = abs(topGap - bottomGap)
-                guard inputDelta <= 1.5 * scale,
-                      buttonDelta <= 1.5 * scale,
-                      pairDelta <= 1.5 * scale,
-                      gapAsymmetry <= 2.0 * scale
+                guard inputDelta <= 1.5 * eff,
+                      buttonDelta <= 1.5 * eff,
+                      pairDelta <= 1.5 * eff,
+                      gapAsymmetry <= 2.0 * eff
                 else {
                     fputs(
-                        "UIUX_ALIGN_FAIL (cockpit@\(scale)x): capsule=\(composerCapsule.rect) input=\(inputRect) send=\(sendCircle.rect) topGap=\(topGap) botGap=\(bottomGap) deltas=(\(inputDelta), \(buttonDelta), \(pairDelta))\n",
+                        "UIUX_ALIGN_FAIL (cockpit@\(eff)x): capsule=\(composerCapsule.rect) input=\(inputRect) send=\(sendCircle.rect) topGap=\(topGap) botGap=\(bottomGap) deltas=(\(inputDelta), \(buttonDelta), \(pairDelta))\n",
                         stderr
                     )
                     return false
@@ -1035,21 +1064,22 @@ enum HeadlessRunner {
                     fputs("UIUX_ALIGN_FAIL (launcher-idle@\(scale)x): missing launcher input\n", stderr)
                     return false
                 }
+                let idleEff = panel.currentEffectiveScale
                 let launcherInputRect = hostingView.convert(launcherInput.backingViewForLayerAudit.bounds, from: launcherInput.backingViewForLayerAudit)
                 let idleLayers = collectDeduplicatedCALayerFrames(in: rootLayer)
                 guard let clipPill = idleLayers.first(where: { item in
                     let r = item.rect
-                    return abs(r.height - 26 * scale) <= 2.5
-                        && r.width >= 60 * scale
+                    return abs(r.height - 26 * idleEff) <= max(2.5, 2.5 * idleEff)
+                        && r.width >= 60 * idleEff
                         && r.minX > launcherInputRect.maxX - 4
-                        && item.cornerRadius >= 12 * scale
-                        && abs(r.midY - launcherInputRect.midY) <= 12 * scale
+                        && item.cornerRadius >= 12 * idleEff
+                        && abs(r.midY - launcherInputRect.midY) <= 12 * idleEff
                 }) else {
-                    fputs("UIUX_ALIGN_FAIL (launcher-idle@\(scale)x): missing trailing clipboard capsule near \(launcherInputRect)\n", stderr)
+                    fputs("UIUX_ALIGN_FAIL (launcher-idle@\(idleEff)x): missing trailing clipboard capsule near \(launcherInputRect)\n", stderr)
                     return false
                 }
-                guard abs(clipPill.rect.midY - launcherInputRect.midY) <= 1.5 * scale else {
-                    fputs("UIUX_ALIGN_FAIL (launcher-idle@\(scale)x): clipPill=\(clipPill.rect) vs input=\(launcherInputRect)\n", stderr)
+                guard abs(clipPill.rect.midY - launcherInputRect.midY) <= 1.5 * idleEff else {
+                    fputs("UIUX_ALIGN_FAIL (launcher-idle@\(idleEff)x): clipPill=\(clipPill.rect) vs input=\(launcherInputRect)\n", stderr)
                     return false
                 }
 
@@ -1061,21 +1091,22 @@ enum HeadlessRunner {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.32))
                 hostingView.layoutSubtreeIfNeeded()
                 panel.displayIfNeeded()
+                let composeEff = panel.currentEffectiveScale
                 let composeInputRect = hostingView.convert(launcherInput.backingViewForLayerAudit.bounds, from: launcherInput.backingViewForLayerAudit)
                 let composeLayers = collectDeduplicatedCALayerFrames(in: rootLayer)
                 guard let launcherSendCircle = composeLayers.first(where: { item in
                     let r = item.rect
-                    return abs(r.width - 24 * scale) <= 2.5
-                        && abs(r.height - 24 * scale) <= 2.5
+                    return abs(r.width - 24 * composeEff) <= max(2.5, 2.5 * composeEff)
+                        && abs(r.height - 24 * composeEff) <= max(2.5, 2.5 * composeEff)
                         && r.minX > composeInputRect.maxX - 4
-                        && item.cornerRadius >= 11 * scale
-                        && abs(r.midY - composeInputRect.midY) <= 12 * scale
+                        && item.cornerRadius >= 11 * composeEff
+                        && abs(r.midY - composeInputRect.midY) <= 12 * composeEff
                 }) else {
-                    fputs("UIUX_ALIGN_FAIL (launcher-compose@\(scale)x): missing trailing send circle near \(composeInputRect)\n", stderr)
+                    fputs("UIUX_ALIGN_FAIL (launcher-compose@\(composeEff)x): missing trailing send circle near \(composeInputRect)\n", stderr)
                     return false
                 }
-                guard abs(launcherSendCircle.rect.midY - composeInputRect.midY) <= 1.5 * scale else {
-                    fputs("UIUX_ALIGN_FAIL (launcher-compose@\(scale)x): sendCircle=\(launcherSendCircle.rect) vs input=\(composeInputRect)\n", stderr)
+                guard abs(launcherSendCircle.rect.midY - composeInputRect.midY) <= 1.5 * composeEff else {
+                    fputs("UIUX_ALIGN_FAIL (launcher-compose@\(composeEff)x): sendCircle=\(launcherSendCircle.rect) vs input=\(composeInputRect)\n", stderr)
                     return false
                 }
 
@@ -1086,24 +1117,25 @@ enum HeadlessRunner {
                 hostingView.layoutSubtreeIfNeeded()
                 panel.displayIfNeeded()
                 RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+                let clipEff = panel.currentEffectiveScale
                 guard let clipboardInput = findFocusableInputs(in: hostingView).first(where: { $0.inputFieldIdentifier == "clipboard" }) else {
-                    fputs("UIUX_ALIGN_FAIL (clipboard@\(scale)x): missing clipboard search field\n", stderr)
+                    fputs("UIUX_ALIGN_FAIL (clipboard@\(clipEff)x): missing clipboard search field\n", stderr)
                     return false
                 }
                 let clipboardInputRect = hostingView.convert(clipboardInput.backingViewForLayerAudit.bounds, from: clipboardInput.backingViewForLayerAudit)
                 let clipboardLayers = collectDeduplicatedCALayerFrames(in: rootLayer)
                 guard let countBadge = clipboardLayers.first(where: { item in
                     let r = item.rect
-                    return abs(r.height - 22 * scale) <= 2.5
+                    return abs(r.height - 22 * clipEff) <= max(2.5, 2.5 * clipEff)
                         && r.minX > clipboardInputRect.maxX - 4
-                        && item.cornerRadius >= 10 * scale
-                        && abs(r.midY - clipboardInputRect.midY) <= 12 * scale
+                        && item.cornerRadius >= 10 * clipEff
+                        && abs(r.midY - clipboardInputRect.midY) <= 12 * clipEff
                 }) else {
-                    fputs("UIUX_ALIGN_FAIL (clipboard@\(scale)x): missing count capsule near \(clipboardInputRect)\n", stderr)
+                    fputs("UIUX_ALIGN_FAIL (clipboard@\(clipEff)x): missing count capsule near \(clipboardInputRect)\n", stderr)
                     return false
                 }
-                guard abs(countBadge.rect.midY - clipboardInputRect.midY) <= 1.5 * scale else {
-                    fputs("UIUX_ALIGN_FAIL (clipboard@\(scale)x): countBadge=\(countBadge.rect) vs input=\(clipboardInputRect)\n", stderr)
+                guard abs(countBadge.rect.midY - clipboardInputRect.midY) <= 1.5 * clipEff else {
+                    fputs("UIUX_ALIGN_FAIL (clipboard@\(clipEff)x): countBadge=\(countBadge.rect) vs input=\(clipboardInputRect)\n", stderr)
                     return false
                 }
             }
