@@ -764,6 +764,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func showStatusBarContextMenu() {
         guard let statusItem else { return }
+        let menu = buildStatusBarContextMenu()
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    func buildStatusBarContextMenu() -> NSMenu {
         let menu = NSMenu()
 
         let openLauncher = NSMenuItem(title: "打开搜索", action: #selector(menuShowLauncher), keyEquivalent: "")
@@ -842,9 +849,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let quitItem = NSMenuItem(title: "退出 Kooro", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quitItem)
 
-        statusItem.menu = menu
-        statusItem.button?.performClick(nil)
-        statusItem.menu = nil
+        return menu
     }
 
     private func applyMenuShortcut(_ binding: HotkeyBinding, to item: NSMenuItem) {

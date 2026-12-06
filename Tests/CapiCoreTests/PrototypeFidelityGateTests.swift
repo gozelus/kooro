@@ -69,20 +69,12 @@ final class PrototypeFidelityGateTests: XCTestCase {
 
         let root = try Self.repoRootURL()
         let privateDir = root.appendingPathComponent(".private", isDirectory: true)
-        guard FileManager.default.fileExists(atPath: privateDir.path),
-              let entries = try? FileManager.default.contentsOfDirectory(at: privateDir, includingPropertiesForKeys: nil)
-        else {
-            return
-        }
+        let activeHTMLFiles = LiquidGlassComplianceTests.activePrivateHTMLFiles(under: privateDir)
+        guard !activeHTMLFiles.isEmpty else { return }
 
         var checkedCount = 0
-        for fileURL in entries where fileURL.pathExtension == "html" {
+        for fileURL in activeHTMLFiles {
             let html = try String(contentsOf: fileURL, encoding: .utf8)
-            guard html.contains("data-kooro-prototype")
-                || fileURL.lastPathComponent == "kooro-notch-island-agent-flows.html"
-            else {
-                continue
-            }
             checkedCount += 1
             let failures = try await PrototypeFidelityValidator.validate(
                 html: html,
@@ -178,7 +170,7 @@ final class PrototypeFidelityGateTests: XCTestCase {
             </div>
             <div class="kooro-process-active" id="processEl" style="display:none;"></div>
             <div class="kooro-fast-card" id="resultEl" style="display:none;"></div>
-            <div class="kooro-stage-footer">Esc 返回 ⌘K 更多</div>
+            <div class="kooro-stage-footer">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
           </div>
           <div id="keystrokeProOverlay"><span class="kp-keycap">⌘</span><span class="kp-keycap">⌘</span></div>
           \(kbDeckBlock)
@@ -241,7 +233,7 @@ final class PrototypeFidelityGateTests: XCTestCase {
 // MARK: - Live WKWebView Prototype Fidelity Validator
 
 @MainActor
-private enum PrototypeFidelityValidator {
+enum PrototypeFidelityValidator {
     private final class NavigationWaiter: NSObject, WKNavigationDelegate {
         var continuation: CheckedContinuation<Void, Error>?
 
@@ -320,6 +312,23 @@ private enum PrototypeFidelityValidator {
 
         if !html.contains("data-kooro-prototype") {
             failures.append("[\(contextName)] Missing required marker attribute `data-kooro-prototype=\"v1\"`")
+        }
+        if !html.contains("⌘⌘") {
+            failures.append("[\(contextName)] Missing required core Launcher trigger `⌘⌘`")
+        }
+        for badTrigger in ["⌥Space", "⌥ Space", "Option+Space"] where html.contains(badTrigger) {
+            failures.append("[\(contextName)] Forbidden launcher trigger '\(badTrigger)'; Kooro core entry is ⌘⌘")
+        }
+        for slop in ["随查随到", "100% 本地", "跨引擎不断流", "换引擎不断流", "本地记忆", "毫秒检索", "感知正常"] where html.contains(slop) {
+            failures.append("[\(contextName)] Forbidden AI-slop / marketing string '\(slop)'")
+        }
+        if html.contains("notch-island")
+            || html.contains("dynamic-island")
+            || html.contains("notch-drawer")
+            || html.contains("nd-check")
+            || html.contains("nd-row")
+        {
+            failures.append(contentsOf: try LiquidGlassComplianceTests.validateDynamicIslandHTML(name: contextName, html: html))
         }
 
         let config = WKWebViewConfiguration()

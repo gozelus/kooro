@@ -5,9 +5,10 @@ import Foundation
 import XCTest
 
 /// Automated Apple HIG & Liquid Glass compliance suite (`Sources/Capi/Theme/LIQUID_GLASS_HIG_STANDARD.md`).
-/// Enforces Release Acceptance Gates `G-1`..`G-14` in code: layer isolation (no glass-on-glass),
+/// Enforces Release Acceptance Gates `G-1`..`G-15` in code: layer isolation (no glass-on-glass),
 /// concentric `CapiRadius` tokens, sliding-pill scope + Reduce Motion, zero selection weight jitter,
-/// Accessibility trio fallbacks, native Settings `TabView`, and 100% valid official SF Symbols.
+/// Accessibility trio fallbacks, native Settings `TabView`, 100% valid official SF Symbols, and
+/// Apple Live Activities / Dynamic Island (`HIG-LA` / `API-DI`) parity.
 final class LiquidGlassComplianceTests: XCTestCase {
     // MARK: - Gate G-7: Concentric Corner Geometry (§4.3 & §4.4)
 
@@ -268,85 +269,140 @@ final class LiquidGlassComplianceTests: XCTestCase {
 
     func testGateG1AndG11_LayerIsolationNoGlassOnGlassAndAvailabilityGuards() throws {
         let root = try Self.repoRootURL()
-        let sources = try Self.swiftFiles(under: "Sources")
+        let sources = try Self.swiftFiles(under: "Sources").map { url in
+            (relPath: Self.relativePath(url, root: root), content: try String(contentsOf: url, encoding: .utf8))
+        }
+        let floatingPanels = try Self.floatingGlassViewPaths().map { rel in
+            (relPath: rel, content: try Self.readSource(rel))
+        }
+        let theme = try Self.readSource("Sources/Capi/Theme/LauncherSurfaceTheme.swift")
+        let banner = try Self.readSource("Sources/Capi/Views/Notification/CapiNotificationBanner.swift")
 
-        for url in sources {
-            let relPath = Self.relativePath(url, root: root)
-            let stripped = Self.stripSwiftCommentsPreservingLines(try String(contentsOf: url, encoding: .utf8))
+        let failures = try Self.validateLayerIsolation(
+            sources: sources,
+            floatingPanels: floatingPanels,
+            themeSource: theme,
+            bannerSource: banner
+        )
+        XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
 
-            // .glassEffect(...) is permitted ONLY inside the L1 shell surface modifier.
+    static func validateLayerIsolation(
+        sources: [(relPath: String, content: String)],
+        floatingPanels: [(relPath: String, content: String)],
+        themeSource: String,
+        bannerSource: String
+    ) throws -> [String] {
+        var failures: [String] = []
+
+        for file in sources {
+            let relPath = file.relPath
+            let stripped = stripSwiftCommentsPreservingLines(file.content)
+
             if relPath != "Sources/Capi/Theme/LauncherSurfaceTheme.swift" {
-                let hits = try Self.allMatches(pattern: #"\.glassEffect\s*\("#, in: stripped)
-                for hit in hits {
-                    XCTFail("Gate G-11 (No Glass-on-Glass / Content-Layer Glass) violation at \(relPath):\(hit.line) — move shell glass to LauncherPanelSurfaceModifier or remove nested glass.")
+                for hit in try allMatches(pattern: #"\.glassEffect\s*\("#, in: stripped) {
+                    failures.append("Gate G-11 (No Glass-on-Glass / Content-Layer Glass) violation at \(relPath):\(hit.line) — move shell glass to LauncherPanelSurfaceModifier or remove nested glass.")
                 }
             }
 
-            // `.glassEffect(.clear)` / `Glass.clear` is prohibited (§3.4).
-            let clearHits = try Self.allMatches(pattern: #"(?:\.glassEffect\(\s*\.clear\b|\bGlass\.clear\b)"#, in: stripped)
-            for hit in clearHits {
-                XCTFail("Gate G-1 / §3.4 violation at \(relPath):\(hit.line) — Glass.clear is forbidden on floating shells; use .regular.")
+            for hit in try allMatches(pattern: #"(?:\.glassEffect\(\s*\.clear\b|\bGlass\.clear\b)"#, in: stripped) {
+                failures.append("Gate G-1 / §3.4 violation at \(relPath):\(hit.line) — Glass.clear is forbidden on floating shells; use .regular.")
             }
 
-            // In Views/, AppKit NSGlassEffectView is permitted only on standalone banner window L1 host.
             if relPath.hasPrefix("Sources/Capi/Views/") && relPath != "Sources/Capi/Views/Notification/CapiNotificationBanner.swift" {
-                let nsGlassHits = try Self.allMatches(pattern: #"\bNSGlassEffectView\b"#, in: stripped)
-                for hit in nsGlassHits {
-                    XCTFail("Gate G-1 / G-11 violation at \(relPath):\(hit.line) — NSGlassEffectView is restricted to standalone floating L1 shells.")
+                for hit in try allMatches(pattern: #"\bNSGlassEffectView\b"#, in: stripped) {
+                    failures.append("Gate G-1 / G-11 violation at \(relPath):\(hit.line) — NSGlassEffectView is restricted to standalone floating L1 shells.")
                 }
             }
         }
 
-        // Floating glass panel views must never use .buttonStyle(.glass) / .glassProminent (glass-on-glass).
-        for relPath in try Self.floatingGlassViewPaths() {
-            let stripped = Self.stripSwiftCommentsPreservingLines(try Self.readSource(relPath))
-            for hit in try Self.allMatches(pattern: #"\.buttonStyle\(\s*\.glass(?:Prominent)?\b"#, in: stripped) {
-                XCTFail("Gate G-11 violation at \(relPath):\(hit.line) — floating L1 glass shells must use L2 vibrant fills (.capiGlassPillButton), never .buttonStyle(.glass*).")
+        for panel in floatingPanels {
+            let stripped = stripSwiftCommentsPreservingLines(panel.content)
+            for hit in try allMatches(pattern: #"\.buttonStyle\(\s*\.glass(?:Prominent)?\b"#, in: stripped) {
+                failures.append("Gate G-11 violation at \(panel.relPath):\(hit.line) — floating L1 glass shells must use L2 vibrant fills (.capiGlassPillButton), never .buttonStyle(.glass*).")
             }
         }
 
-        // Verify T1/T2/T3 availability guards & zero simulated sheen/rim/tint on T1 path.
-        let themePath = "Sources/Capi/Theme/LauncherSurfaceTheme.swift"
-        let theme = Self.stripSwiftCommentsPreservingLines(try Self.readSource(themePath))
-        XCTAssertTrue(theme.contains("#if compiler(>=6.2)"), "Gate G-1: LauncherSurfaceTheme must guard macOS 26 APIs with #if compiler(>=6.2)")
-        XCTAssertTrue(theme.contains("if #available(macOS 26.0, *)"), "Gate G-1: LauncherSurfaceTheme must guard .glassEffect with #available(macOS 26.0, *)")
-        XCTAssertTrue(theme.contains(".glassEffect(.regular"), "Gate G-2: T1 shell must use native .glassEffect(.regular, ...)")
-        XCTAssertTrue(theme.contains("fallbackVibrancyBody("), "Gate G-1: T2 macOS 14–15 vibrancy fallback required")
-        XCTAssertTrue(theme.contains("opaqueBody("), "Gate G-1 / G-9: T3 Reduce Transparency opaque fallback required")
+        let theme = stripSwiftCommentsPreservingLines(themeSource)
+        if !theme.contains("#if compiler(>=6.2)") { failures.append("Gate G-1: LauncherSurfaceTheme must guard macOS 26 APIs with #if compiler(>=6.2)") }
+        if !theme.contains("if #available(macOS 26.0, *)") { failures.append("Gate G-1: LauncherSurfaceTheme must guard .glassEffect with #available(macOS 26.0, *)") }
+        if !theme.contains(".glassEffect(.regular") { failures.append("Gate G-2: T1 shell must use native .glassEffect(.regular, ...)") }
+        if !theme.contains("fallbackVibrancyBody(") { failures.append("Gate G-1: T2 macOS 14–15 vibrancy fallback required") }
+        if !theme.contains("opaqueBody(") { failures.append("Gate G-1 / G-9: T3 Reduce Transparency opaque fallback required") }
 
         if let r1 = theme.range(of: "if #available(macOS 26.0, *)"),
            let r2 = theme.range(of: "} else {", range: r1.upperBound..<theme.endIndex)
         {
             let t1Block = String(theme[r1.lowerBound..<r2.lowerBound])
-            XCTAssertFalse(t1Block.contains("glassSheen"), "Gate G-2 / §3.3: T1 native Liquid Glass must not paint simulated sheen")
-            XCTAssertFalse(t1Block.contains("rimGradient"), "Gate G-2 / §3.3: T1 native Liquid Glass must not paint simulated rim gradient")
-            XCTAssertFalse(t1Block.contains(".tint("), "Gate G-2 / §3.3: T1 shell must not apply whole-surface .tint(...)")
+            if t1Block.contains("glassSheen") { failures.append("Gate G-2 / §3.3: T1 native Liquid Glass must not paint simulated sheen") }
+            if t1Block.contains("rimGradient") { failures.append("Gate G-2 / §3.3: T1 native Liquid Glass must not paint simulated rim gradient") }
+            if t1Block.contains(".tint(") { failures.append("Gate G-2 / §3.3: T1 shell must not apply whole-surface .tint(...)") }
         } else {
-            XCTFail("Unable to locate T1 #available(macOS 26.0, *) -> else branch in \(themePath)")
+            failures.append("Unable to locate T1 #available(macOS 26.0, *) -> else branch in LauncherSurfaceTheme.swift")
         }
 
-        let bannerPath = "Sources/Capi/Views/Notification/CapiNotificationBanner.swift"
-        let banner = Self.stripSwiftCommentsPreservingLines(try Self.readSource(bannerPath))
-        XCTAssertTrue(banner.contains("#if compiler(>=6.2)"), "Gate G-1: CapiNotificationBanner must guard NSGlassEffectView with #if compiler(>=6.2)")
-        XCTAssertTrue(banner.contains("#available(macOS 26.0, *)"), "Gate G-1: CapiNotificationBanner must guard NSGlassEffectView with #available(macOS 26.0, *)")
+        let banner = stripSwiftCommentsPreservingLines(bannerSource)
+        if !banner.contains("#if compiler(>=6.2)") { failures.append("Gate G-1: CapiNotificationBanner must guard NSGlassEffectView with #if compiler(>=6.2)") }
+        if !banner.contains("#available(macOS 26.0, *)") { failures.append("Gate G-1: CapiNotificationBanner must guard NSGlassEffectView with #available(macOS 26.0, *)") }
+
+        return failures
     }
 
     func testGateG7_FloatingViewsUseCanonicalConcentricRadiusTokens() throws {
-        for relPath in try Self.floatingGlassViewPaths() {
-            let stripped = Self.stripSwiftCommentsPreservingLines(try Self.readSource(relPath))
-            let hits = try Self.allMatches(pattern: #"cornerRadius:\s*([0-9]+(?:\.[0-9]+)?)"#, in: stripped)
-            for hit in hits {
+        let floatingPanels = try Self.floatingGlassViewPaths().map { rel in
+            (relPath: rel, content: try Self.readSource(rel))
+        }
+        let failures = try Self.validateFloatingCornerRadii(floatingPanels: floatingPanels)
+        XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
+
+    static func validateFloatingCornerRadii(floatingPanels: [(relPath: String, content: String)]) throws -> [String] {
+        var failures: [String] = []
+        for panel in floatingPanels {
+            let stripped = stripSwiftCommentsPreservingLines(panel.content)
+            for hit in try allMatches(pattern: #"cornerRadius:\s*([0-9]+(?:\.[0-9]+)?)"#, in: stripped) {
                 let rawValue = hit.groups.first ?? "0"
                 let numericValue = Double(rawValue) ?? 0
                 if numericValue > 2.0 {
-                    XCTFail("Gate G-7 concentricity violation at \(relPath):\(hit.line) — hardcoded cornerRadius \(rawValue)pt; use CapiRadius.* tokens or Capsule/Circle.")
+                    failures.append("Gate G-7 concentricity violation at \(panel.relPath):\(hit.line) — hardcoded cornerRadius \(rawValue)pt; use CapiRadius.* tokens or Capsule/Circle.")
                 }
             }
         }
+        return failures
     }
 
     func testGateHIGSegmentedAndSlidingPill_ScopeReduceMotionAndZeroWeightJitter() throws {
         let root = try Self.repoRootURL()
+        let allSources = try Self.swiftFiles(under: "Sources").map { url in
+            (relPath: Self.relativePath(url, root: root), content: try String(contentsOf: url, encoding: .utf8))
+        }
+        let viewSources = try Self.swiftFiles(under: "Sources/Capi/Views").map { url in
+            (relPath: Self.relativePath(url, root: root), content: try String(contentsOf: url, encoding: .utf8))
+        }
+        let floatingPanels = try Self.floatingGlassViewPaths().map { rel in
+            (relPath: rel, content: try Self.readSource(rel))
+        }
+        let launcherView = try Self.readSource("Sources/Capi/Views/RootLauncherView.swift")
+        let clipboardView = try Self.readSource("Sources/Capi/Views/ClipboardHistoryView.swift")
+
+        let failures = try Self.validateSegmentedAndSlidingPills(
+            allSources: allSources,
+            viewSources: viewSources,
+            floatingPanels: floatingPanels,
+            launcherViewSource: launcherView,
+            clipboardViewSource: clipboardView
+        )
+        XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
+
+    static func validateSegmentedAndSlidingPills(
+        allSources: [(relPath: String, content: String)],
+        viewSources: [(relPath: String, content: String)],
+        floatingPanels: [(relPath: String, content: String)],
+        launcherViewSource: String,
+        clipboardViewSource: String
+    ) throws -> [String] {
+        var failures: [String] = []
         let allowedSlidingPillFiles: Set<String> = [
             "Sources/Capi/Views/Launcher/LauncherSearchWellView.swift",
             "Sources/Capi/Views/ClipboardHistoryView.swift",
@@ -354,58 +410,55 @@ final class LiquidGlassComplianceTests: XCTestCase {
             "Sources/Capi/Views/Assistant/MenuBarCockpitView.swift"
         ]
 
-        // 1. Sliding pill (`matchedGeometryEffect`) strictly limited to low-frequency peer/popover switchers & gated by Reduce Motion.
-        for url in try Self.swiftFiles(under: "Sources") {
-            let relPath = Self.relativePath(url, root: root)
-            let stripped = Self.stripSwiftCommentsPreservingLines(try String(contentsOf: url, encoding: .utf8))
-            let mgeHits = try Self.allMatches(pattern: #"\bmatchedGeometryEffect\s*\("#, in: stripped)
+        for file in allSources {
+            let relPath = file.relPath
+            let stripped = stripSwiftCommentsPreservingLines(file.content)
+            let mgeHits = try allMatches(pattern: #"\bmatchedGeometryEffect\s*\("#, in: stripped)
             guard !mgeHits.isEmpty else { continue }
 
-            XCTAssertTrue(
-                allowedSlidingPillFiles.contains(relPath),
-                "HIG-MOT / M-12 violation at \(relPath):\(mgeHits[0].line) — matchedGeometryEffect sliding pill is only allowed on approved low-frequency peer switchers, never high-frequency lists."
-            )
-            XCTAssertTrue(
-                stripped.contains("!reduceMotion"),
-                "HIG-ACC violation in \(relPath): sliding pill matchedGeometryEffect must disable motion under Reduce Motion (!reduceMotion)."
-            )
-            XCTAssertTrue(
-                stripped.contains("!isSnapshotMode") || stripped.contains("!model.isSnapshotMode"),
-                "Gate G-10 violation in \(relPath): sliding pill matchedGeometryEffect must be disabled in isSnapshotMode."
-            )
-        }
-
-        let launcherView = Self.stripSwiftCommentsPreservingLines(try Self.readSource("Sources/Capi/Views/RootLauncherView.swift"))
-        XCTAssertFalse(launcherView.contains("matchedGeometryEffect("), "HIG-MOT / M-12: high-frequency launcher list must never use matchedGeometryEffect trail")
-
-        let clipboardView = Self.stripSwiftCommentsPreservingLines(try Self.readSource("Sources/Capi/Views/ClipboardHistoryView.swift"))
-        let clipboardMGECount = try Self.allMatches(pattern: #"\bmatchedGeometryEffect\s*\("#, in: clipboardView).count
-        XCTAssertEqual(clipboardMGECount, 1, "HIG-MOT / M-11: ClipboardHistoryView should animate only the top filter strip (1 matchedGeometryEffect), never list rows")
-        XCTAssertTrue(clipboardView.contains("id: \"clipFilter\""), "ClipboardHistoryView matchedGeometryEffect must remain scoped to clipFilter header tabs")
-
-        // 2. Zero selection font-weight jitter (HIG Segmented Controls / M-45) across all Views.
-        for url in try Self.swiftFiles(under: "Sources/Capi/Views") {
-            let relPath = Self.relativePath(url, root: root)
-            let stripped = Self.stripSwiftCommentsPreservingLines(try String(contentsOf: url, encoding: .utf8))
-            let weightJitterHits = try Self.allMatches(
-                pattern: #"weight:\s*(?:isSelected|isActive|selected|hovered|isHovered)\b\s*\?"#,
-                in: stripped
-            )
-            for hit in weightJitterHits {
-                XCTFail("HIG-SEG / M-45 font-weight jitter violation at \(relPath):\(hit.line) — keep font weight constant across selected/hover states.")
+            if !allowedSlidingPillFiles.contains(relPath) {
+                failures.append("HIG-MOT / M-12 violation at \(relPath):\(mgeHits[0].line) — matchedGeometryEffect sliding pill is only allowed on approved low-frequency peer switchers, never high-frequency lists.")
+            }
+            if !stripped.contains("!reduceMotion") {
+                failures.append("HIG-ACC violation in \(relPath): sliding pill matchedGeometryEffect must disable motion under Reduce Motion (!reduceMotion).")
+            }
+            if !(stripped.contains("!isSnapshotMode") || stripped.contains("!model.isSnapshotMode")) {
+                failures.append("Gate G-10 violation in \(relPath): sliding pill matchedGeometryEffect must be disabled in isSnapshotMode.")
             }
         }
 
-        // 3. Zero legacy `.pickerStyle(.segmented)` / `.menuStyle(.borderlessButton)` on floating glass panels.
-        for relPath in try Self.floatingGlassViewPaths() {
-            let stripped = Self.stripSwiftCommentsPreservingLines(try Self.readSource(relPath))
-            for hit in try Self.allMatches(pattern: #"\.pickerStyle\(\s*\.segmented\s*\)"#, in: stripped) {
-                XCTFail("AGENTS.md §2 violation at \(relPath):\(hit.line) — forbidden .pickerStyle(.segmented) on floating glass shell; use L2 sliding capsule pills.")
-            }
-            for hit in try Self.allMatches(pattern: #"\.menuStyle\(\s*\.borderlessButton\s*\)"#, in: stripped) {
-                XCTFail("AGENTS.md §2 violation at \(relPath):\(hit.line) — forbidden .menuStyle(.borderlessButton) on floating glass shell.")
+        let launcherView = stripSwiftCommentsPreservingLines(launcherViewSource)
+        if launcherView.contains("matchedGeometryEffect(") {
+            failures.append("HIG-MOT / M-12: high-frequency launcher list must never use matchedGeometryEffect trail")
+        }
+
+        let clipboardView = stripSwiftCommentsPreservingLines(clipboardViewSource)
+        let clipboardMGECount = try allMatches(pattern: #"\bmatchedGeometryEffect\s*\("#, in: clipboardView).count
+        if clipboardMGECount != 1 {
+            failures.append("HIG-MOT / M-11: ClipboardHistoryView should animate only the top filter strip (1 matchedGeometryEffect), never list rows")
+        }
+        if !clipboardView.contains("id: \"clipFilter\"") {
+            failures.append("ClipboardHistoryView matchedGeometryEffect must remain scoped to clipFilter header tabs")
+        }
+
+        for view in viewSources {
+            let stripped = stripSwiftCommentsPreservingLines(view.content)
+            for hit in try allMatches(pattern: #"weight:\s*(?:isSelected|isActive|selected|hovered|isHovered)\b\s*\?"#, in: stripped) {
+                failures.append("HIG-SEG / M-45 font-weight jitter violation at \(view.relPath):\(hit.line) — keep font weight constant across selected/hover states.")
             }
         }
+
+        for panel in floatingPanels {
+            let stripped = stripSwiftCommentsPreservingLines(panel.content)
+            for hit in try allMatches(pattern: #"\.pickerStyle\(\s*\.segmented\s*\)"#, in: stripped) {
+                failures.append("AGENTS.md §2 violation at \(panel.relPath):\(hit.line) — forbidden .pickerStyle(.segmented) on floating glass shell; use L2 sliding capsule pills.")
+            }
+            for hit in try allMatches(pattern: #"\.menuStyle\(\s*\.borderlessButton\s*\)"#, in: stripped) {
+                failures.append("AGENTS.md §2 violation at \(panel.relPath):\(hit.line) — forbidden .menuStyle(.borderlessButton) on floating glass shell.")
+            }
+        }
+
+        return failures
     }
 
     func testGateG3AndG6_AppKitDurationAndDismissDiscipline() throws {
@@ -514,7 +567,6 @@ final class LiquidGlassComplianceTests: XCTestCase {
             }
         }
 
-        // Also validate every `SettingsTab.symbolName` return literal in SettingsView.swift.
         let settingsPath = "Sources/Capi/Views/SettingsView.swift"
         let settingsStripped = Self.stripSwiftCommentsPreservingLines(try Self.readSource(settingsPath))
         if let tabRange = settingsStripped.range(of: "enum SettingsTab"),
@@ -540,29 +592,43 @@ final class LiquidGlassComplianceTests: XCTestCase {
             "SF Symbol audit coverage unexpectedly low (\(uniqueSymbols.count) < 75)"
         )
 
-        for entry in discoveredSymbols {
-            XCTAssertNotNil(
-                NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil),
-                "HIG-SFS Official Apple Icon Gate failed at \(entry.origin): SF Symbol '\(entry.symbol)' does not exist in macOS AppKit NSImage(systemSymbolName:)."
-            )
+        let viewSources = try Self.swiftFiles(under: "Sources/Capi/Views").map { url in
+            (relPath: Self.relativePath(url, root: root), content: try String(contentsOf: url, encoding: .utf8))
         }
+        let clipboardSource = try Self.readSource("Sources/Capi/Views/ClipboardHistoryView.swift")
+        let failures = try Self.validateOfficialIcons(
+            viewSources: viewSources,
+            symbolEntries: discoveredSymbols,
+            clipboardSource: clipboardSource
+        )
+        XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
 
-        // Forbid custom hand-drawn Canvas/Path vector icons in Views/ (only MascotRenderer.swift is exempt per AGENTS.md §1).
-        for url in try Self.swiftFiles(under: "Sources/Capi/Views") {
-            let relPath = Self.relativePath(url, root: root)
-            if relPath == "Sources/Capi/Views/Mascot/MascotRenderer.swift" { continue }
-            let stripped = Self.stripSwiftCommentsPreservingLines(try String(contentsOf: url, encoding: .utf8))
-            for hit in try Self.allMatches(pattern: #"\b(?:Canvas|Path)\s*[\(\{]"#, in: stripped) {
-                XCTFail("HIG-SFS / AGENTS.md §1 violation at \(relPath):\(hit.line) — custom hand-drawn Canvas/Path graphic forbidden in Views/; use official SF Symbols or NSWorkspace app/file icons.")
+    static func validateOfficialIcons(
+        viewSources: [(relPath: String, content: String)],
+        symbolEntries: [(symbol: String, origin: String)],
+        clipboardSource: String
+    ) throws -> [String] {
+        var failures: [String] = []
+        for entry in symbolEntries {
+            if NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil) == nil {
+                failures.append("HIG-SFS Official Apple Icon Gate failed at \(entry.origin): SF Symbol '\(entry.symbol)' does not exist in macOS AppKit NSImage(systemSymbolName:).")
             }
         }
 
-        // Clipboard file rows & preview pane must render genuine macOS Finder icons via AppIconCache.iconForFile(.
-        let clipboardSource = Self.stripSwiftCommentsPreservingLines(try Self.readSource("Sources/Capi/Views/ClipboardHistoryView.swift"))
-        XCTAssertTrue(
-            clipboardSource.contains("iconForFile("),
-            "HIG-SFS Official Apple Icon Gate failed: ClipboardHistoryView.swift must render genuine macOS file icons via AppIconCache.shared.iconForFile("
-        )
+        for view in viewSources {
+            if view.relPath == "Sources/Capi/Views/Mascot/MascotRenderer.swift" { continue }
+            let stripped = stripSwiftCommentsPreservingLines(view.content)
+            for hit in try allMatches(pattern: #"\b(?:Canvas|Path)\s*[\(\{]"#, in: stripped) {
+                failures.append("HIG-SFS / AGENTS.md §1 violation at \(view.relPath):\(hit.line) — custom hand-drawn Canvas/Path graphic forbidden in Views/; use official SF Symbols or NSWorkspace app/file icons.")
+            }
+        }
+
+        let strippedClipboard = stripSwiftCommentsPreservingLines(clipboardSource)
+        if !strippedClipboard.contains("iconForFile(") {
+            failures.append("HIG-SFS Official Apple Icon Gate failed: ClipboardHistoryView.swift must render genuine macOS file icons via AppIconCache.shared.iconForFile(")
+        }
+        return failures
     }
 
     // MARK: - Gate G-15: Apple Live Activities / Dynamic Island HIG Compliance
@@ -587,100 +653,131 @@ final class LiquidGlassComplianceTests: XCTestCase {
 
         // 1. Enforce HIG-LA / API-DI rules on any Swift Dynamic Island / Notch view files under Sources/Capi/Views
         let allViewFiles = try Self.swiftFiles(under: "Sources/Capi/Views")
-        let islandSwiftFiles = allViewFiles.filter { url in
+        let islandSwiftFiles = try allViewFiles.compactMap { url -> (relPath: String, content: String)? in
             let lower = url.lastPathComponent.lowercased()
-            return lower.contains("notch") || lower.contains("island") || lower.contains("liveactivity")
-        }
-        for url in islandSwiftFiles {
-            let relPath = Self.relativePath(url, root: root)
-            let stripped = Self.stripSwiftCommentsPreservingLines(try String(contentsOf: url, encoding: .utf8))
-            XCTAssertTrue(
-                stripped.contains("0x000000") || stripped.contains("Color.black") || stripped.contains(".black"),
-                "G-15 violation in \(relPath): Dynamic Island must fuse using pure #000000 black"
-            )
-            XCTAssertTrue(
-                stripped.contains("compactLeading") && stripped.contains("compactTrailing"),
-                "G-15 violation in \(relPath): Dynamic Island must structure compactLeading + compactTrailing regions"
-            )
-            XCTAssertTrue(
-                stripped.contains("expanded") || stripped.contains("DynamicIslandExpandedRegion"),
-                "G-15 violation in \(relPath): Dynamic Island must define Apple expanded regions (.leading, .trailing, .center, .bottom)"
-            )
-            for forbidden in ["ScrollView", "LazyVStack", "List(", "List {", "TextField", "Divider()", "Toggle("] {
-                XCTAssertFalse(
-                    stripped.contains(forbidden),
-                    "G-15 HIG-LA violation in \(relPath): '\(forbidden)' is forbidden inside Dynamic Island (don't scroll / no multi-row checklists)"
-                )
+            guard lower.contains("notch") || lower.contains("island") || lower.contains("liveactivity") else {
+                return nil
             }
-            let buttonMatches = try Self.allMatches(pattern: #"\bButton\s*[\(\{]"#, in: stripped)
-            XCTAssertLessThanOrEqual(
-                buttonMatches.count,
-                2,
-                "G-15 HIG-LA violation in \(relPath): Dynamic Island expanded bottom supports at most 2 concentric capsule action buttons"
-            )
+            return (relPath: Self.relativePath(url, root: root), content: try String(contentsOf: url, encoding: .utf8))
         }
+        let swiftFailures = try Self.validateDynamicIslandSwift(islandFiles: islandSwiftFiles)
+        XCTAssertTrue(swiftFailures.isEmpty, swiftFailures.joined(separator: "\n"))
 
-        // 2. Enforce Gate G-15 on .private/*island*.html and .private/*notch*.html prototypes when present
+        // 2. Enforce Gate G-15 across ALL non-archived HTML files under .private/ (no filename filter loophole!)
         let privateDir = root.appendingPathComponent(".private", isDirectory: true)
-        if FileManager.default.fileExists(atPath: privateDir.path),
-           let items = try? FileManager.default.contentsOfDirectory(at: privateDir, includingPropertiesForKeys: nil)
-        {
-            let islandPrototypes = items.filter { url in
-                let lower = url.lastPathComponent.lowercased()
-                return url.pathExtension == "html" && (lower.contains("island") || lower.contains("notch"))
+        for htmlURL in Self.activePrivateHTMLFiles(under: privateDir) {
+            let html = try String(contentsOf: htmlURL, encoding: .utf8)
+            let name = htmlURL.lastPathComponent
+            let lower = name.lowercased()
+            let mentionsIsland = lower.contains("island")
+                || lower.contains("notch")
+                || html.contains("notch-island")
+                || html.contains("dynamic-island")
+                || html.contains("notch-drawer")
+            guard mentionsIsland else { continue }
+
+            let htmlFailures = try Self.validateDynamicIslandHTML(name: name, html: html)
+            XCTAssertTrue(htmlFailures.isEmpty, htmlFailures.joined(separator: "\n"))
+        }
+    }
+
+    static func validateDynamicIslandSwift(islandFiles: [(relPath: String, content: String)]) throws -> [String] {
+        var failures: [String] = []
+        for file in islandFiles {
+            let relPath = file.relPath
+            let stripped = stripSwiftCommentsPreservingLines(file.content)
+            if !(stripped.contains("0x000000") || stripped.contains("Color.black") || stripped.contains(".black")) {
+                failures.append("G-15 violation in \(relPath): Dynamic Island must fuse using pure #000000 black")
             }
-            for htmlURL in islandPrototypes {
-                let html = try String(contentsOf: htmlURL, encoding: .utf8)
-                let name = htmlURL.lastPathComponent
-                XCTAssertFalse(
-                    html.contains("#050608"),
-                    "G-15 violation in \(name): off-black #050608 forbidden; Dynamic Island must fuse with pure #000000 hardware black"
-                )
-                XCTAssertTrue(
-                    html.contains("#000000"),
-                    "G-15 violation in \(name): Dynamic Island surface must specify pure #000000"
-                )
-                let islandCSSMatches = try Self.allMatches(
-                    pattern: #"\.(?:notch-island|dynamic-island)(?:\.expanded)?\s*\{([^\}]*)\}"#,
-                    in: html
-                )
-                for block in islandCSSMatches {
-                    let css = block.groups.first ?? ""
-                    XCTAssertFalse(
-                        css.contains("border: 1px") || css.contains("border:1px") || css.contains("border-color:"),
-                        "G-15 violation in \(name): Dynamic Island shell must have 0pt outer border (found stroke in .notch-island/.dynamic-island CSS)"
-                    )
+            if !(stripped.contains("compactLeading") && stripped.contains("compactTrailing")) {
+                failures.append("G-15 violation in \(relPath): Dynamic Island must structure compactLeading + compactTrailing regions")
+            }
+            if !(stripped.contains("expanded") || stripped.contains("DynamicIslandExpandedRegion")) {
+                failures.append("G-15 violation in \(relPath): Dynamic Island must define Apple expanded regions (.leading, .trailing, .center, .bottom)")
+            }
+            for forbidden in ["ScrollView", "LazyVStack", "List(", "List {", "TextField", "Divider()", "Toggle("] {
+                if stripped.contains(forbidden) {
+                    failures.append("G-15 HIG-LA violation in \(relPath): '\(forbidden)' is forbidden inside Dynamic Island (don't scroll / no multi-row checklists)")
                 }
-                for forbidden in ["nd-check", "nd-row", "type=\"checkbox\"", "notch-drawer"] {
-                    XCTAssertFalse(
-                        html.contains(forbidden),
-                        "G-15 HIG-LA violation in \(name): multi-row checklist / drawer pattern '\(forbidden)' is forbidden in Dynamic Island"
-                    )
-                }
-                for requiredToken in [
-                    "di-ear",
-                    "di-compact-leading",
-                    "di-compact-trailing",
-                    "di-expanded-leading",
-                    "di-expanded-trailing",
-                    "di-expanded-center",
-                    "di-expanded-bottom"
-                ] {
-                    XCTAssertTrue(
-                        html.contains(requiredToken),
-                        "G-15 HIG-LA / API-DI violation in \(name): missing required Apple Dynamic Island region '\(requiredToken)'"
-                    )
-                }
-                XCTAssertTrue(
-                    html.contains("⌘⌘"),
-                    "G-15 product entry violation in \(name): Launcher entry must showcase Kooro's core ⌘⌘ trigger"
-                )
-                XCTAssertFalse(
-                    html.contains("⌥Space") || html.contains("⌥ Space"),
-                    "G-15 product entry violation in \(name): ⌥Space must never replace Kooro's core ⌘⌘ Launcher entry"
-                )
+            }
+            let buttonMatches = try allMatches(pattern: #"\bButton\s*[\(\{]"#, in: stripped)
+            if buttonMatches.count > 2 {
+                failures.append("G-15 HIG-LA violation in \(relPath): Dynamic Island expanded bottom supports at most 2 concentric capsule action buttons")
             }
         }
+        return failures
+    }
+
+    static func validateDynamicIslandHTML(name: String, html: String) throws -> [String] {
+        var failures: [String] = []
+        if html.contains("#050608") {
+            failures.append("G-15 violation in \(name): off-black #050608 forbidden; Dynamic Island must fuse with pure #000000 hardware black")
+        }
+        if !html.contains("#000000") {
+            failures.append("G-15 violation in \(name): Dynamic Island surface must specify pure #000000")
+        }
+        let islandCSSMatches = try allMatches(
+            pattern: #"\.(?:notch-island|dynamic-island)(?:\.expanded)?\s*\{([^\}]*)\}"#,
+            in: html
+        )
+        for block in islandCSSMatches {
+            let css = block.groups.first ?? ""
+            if css.contains("border: 1px") || css.contains("border:1px") || css.contains("border-color:") {
+                failures.append("G-15 violation in \(name): Dynamic Island shell must have 0pt outer border (found stroke in .notch-island/.dynamic-island CSS)")
+            }
+        }
+        for forbidden in ["nd-check", "nd-row", "type=\"checkbox\"", "notch-drawer"] {
+            if html.contains(forbidden) {
+                failures.append("G-15 HIG-LA violation in \(name): multi-row checklist / drawer pattern '\(forbidden)' is forbidden in Dynamic Island")
+            }
+        }
+        for requiredToken in [
+            "di-ear",
+            "di-compact-leading",
+            "di-compact-trailing",
+            "di-expanded-leading",
+            "di-expanded-trailing",
+            "di-expanded-center",
+            "di-expanded-bottom"
+        ] {
+            if !html.contains(requiredToken) {
+                failures.append("G-15 HIG-LA / API-DI violation in \(name): missing required Apple Dynamic Island region '\(requiredToken)'")
+            }
+        }
+        if !html.contains("⌘⌘") {
+            failures.append("G-15 product entry violation in \(name): Launcher entry must showcase Kooro's core ⌘⌘ trigger")
+        }
+        if html.contains("⌥Space") || html.contains("⌥ Space") {
+            failures.append("G-15 product entry violation in \(name): ⌥Space must never replace Kooro's core ⌘⌘ Launcher entry")
+        }
+        return failures
+    }
+
+    static func activePrivateHTMLFiles(under privateDir: URL) -> [URL] {
+        guard FileManager.default.fileExists(atPath: privateDir.path),
+              let enumerator = FileManager.default.enumerator(
+                  at: privateDir,
+                  includingPropertiesForKeys: [.isDirectoryKey]
+              )
+        else {
+            return []
+        }
+        var results: [URL] = []
+        for case let fileURL as URL in enumerator {
+            let comps = fileURL.pathComponents
+            if comps.contains("archive-pre-g16")
+                || comps.contains("brand-bakeoff")
+                || comps.contains("node_modules")
+                || comps.contains(where: { $0.hasPrefix("exp-r") })
+            {
+                continue
+            }
+            let ext = fileURL.pathExtension.lowercased()
+            if ext == "html" || ext == "htm" {
+                results.append(fileURL)
+            }
+        }
+        return results.sorted { $0.path < $1.path }
     }
 
     // MARK: - Source Compliance Helpers
@@ -766,82 +863,13 @@ final class LiquidGlassComplianceTests: XCTestCase {
     private static func lineNumber(forUTF16Location location: Int, in text: NSString) -> Int {
         let capped = min(max(0, location), text.length)
         var line = 1
-        for i in 0..<capped where text.character(at: i) == 10 { // '\n'
+        for i in 0..<capped where text.character(at: i) == 10 {
             line += 1
         }
         return line
     }
 
     private static func stripSwiftCommentsPreservingLines(_ source: String) -> String {
-        let chars = Array(source)
-        var out = chars
-        var i = 0
-        while i < chars.count {
-            if chars[i] == "\"" {
-                if i + 2 < chars.count && chars[i + 1] == "\"" && chars[i + 2] == "\"" {
-                    i += 3
-                    while i < chars.count {
-                        if chars[i] == "\\" {
-                            i += min(2, chars.count - i)
-                            continue
-                        }
-                        if i + 2 < chars.count && chars[i] == "\"" && chars[i + 1] == "\"" && chars[i + 2] == "\"" {
-                            i += 3
-                            break
-                        }
-                        i += 1
-                    }
-                    continue
-                } else {
-                    i += 1
-                    while i < chars.count {
-                        if chars[i] == "\\" {
-                            i += min(2, chars.count - i)
-                            continue
-                        }
-                        let ch = chars[i]
-                        i += 1
-                        if ch == "\"" || ch == "\n" {
-                            break
-                        }
-                    }
-                    continue
-                }
-            }
-            if i + 1 < chars.count && chars[i] == "/" && chars[i + 1] == "/" {
-                while i < chars.count && chars[i] != "\n" {
-                    out[i] = " "
-                    i += 1
-                }
-                continue
-            }
-            if i + 1 < chars.count && chars[i] == "/" && chars[i + 1] == "*" {
-                out[i] = " "
-                out[i + 1] = " "
-                i += 2
-                var depth = 1
-                while i < chars.count && depth > 0 {
-                    if i + 1 < chars.count && chars[i] == "/" && chars[i + 1] == "*" {
-                        depth += 1
-                        out[i] = " "
-                        out[i + 1] = " "
-                        i += 2
-                    } else if i + 1 < chars.count && chars[i] == "*" && chars[i + 1] == "/" {
-                        depth -= 1
-                        out[i] = " "
-                        out[i + 1] = " "
-                        i += 2
-                    } else {
-                        if chars[i] != "\n" {
-                            out[i] = " "
-                        }
-                        i += 1
-                    }
-                }
-                continue
-            }
-            i += 1
-        }
-        return String(out)
+        UIUXPhilosophyGateTests.stripSwiftCommentsPreservingLines(source)
     }
 }

@@ -1,0 +1,30 @@
+{
+  "kooro-hard-guard": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ../scripts/agent_guard.py --agy-hook",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ../scripts/agent_guard.py --agy-hook",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ../scripts/agent_guard.py --agy-hook",
+        "timeout": 90
+      }
+    ]
+  }
+}

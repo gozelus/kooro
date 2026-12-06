@@ -5,5 +5,7 @@ dist/
 *.xcodeproj/
 DerivedData/
 .private/
-.agents/
+.agents/*
+!.agents/hooks.json
+!.agents/rules/
 skills-lock.json

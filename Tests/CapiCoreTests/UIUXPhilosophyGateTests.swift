@@ -1,3 +1,4 @@
+import CapiCore
 import Foundation
 import XCTest
 
@@ -45,7 +46,7 @@ final class UIUXPhilosophyGateTests: XCTestCase {
         return urls.sorted { $0.path < $1.path }
     }
 
-    private func occurrences(of needle: String, in haystack: String) -> Int {
+    private static func occurrences(of needle: String, in haystack: String) -> Int {
         guard !needle.isEmpty else { return 0 }
         var count = 0
         var searchRange = haystack.startIndex..<haystack.endIndex
@@ -59,38 +60,150 @@ final class UIUXPhilosophyGateTests: XCTestCase {
     // MARK: - Gate U-1: Locked Brand & Titanium Silver Cube Mascot Integrity
 
     func testLockedBrandAndTitaniumMascotIntegrity() throws {
+        let root = try Self.repoRootURL()
         let mascot = try readSource("Sources/Capi/Views/Mascot/MascotRenderer.swift")
-        XCTAssertTrue(mascot.contains("0xECEAE3"), "Locked Titanium Mascot highlight hex 0xECEAE3 missing")
-        XCTAssertTrue(mascot.contains("0xD1CDC4"), "Locked Titanium Mascot midtone hex 0xD1CDC4 missing")
-        XCTAssertTrue(mascot.contains("0x9B978E"), "Locked Titanium Mascot side fill hex 0x9B978E missing")
-        XCTAssertTrue(mascot.contains("0x161817"), "Locked Titanium Mascot solid eye hex 0x161817 missing")
-        XCTAssertTrue(mascot.contains("dash:"), "Locked Titanium Mascot dashed construction seams missing")
-
         let buildScript = try readSource("scripts/build_kooro.sh")
-        XCTAssertTrue(buildScript.contains("Kooro.app"), "build_kooro.sh must package Kooro.app")
-        XCTAssertTrue(buildScript.contains("com.kooro.app"), "build_kooro.sh must use bundle ID com.kooro.app")
-
-        // Lock ⌘⌘ (Double Command) as Kooro's canonical core Launcher entry in docs & standards
         let agentsDoc = try readSource("AGENTS.md")
         let higDoc = try readSource("Sources/Capi/Theme/LIQUID_GLASS_HIG_STANDARD.md")
-        for doc in [agentsDoc, higDoc] {
-            XCTAssertTrue(doc.contains("⌘⌘"), "Canonical core Launcher trigger ⌘⌘ must be locked in AGENTS.md / LIQUID_GLASS_HIG_STANDARD.md")
-            XCTAssertFalse(doc.contains("⌥Space Spotlight"), "Forbidden launcher trigger ⌥Space Spotlight found; core entry is ⌘⌘")
-            XCTAssertFalse(doc.contains("⌥Space 启动器"), "Forbidden launcher trigger ⌥Space 启动器 found; core entry is ⌘⌘")
+        let readmeDoc = try readSource("README.md")
+        let contributingDoc = try readSource("CONTRIBUTING.md")
+        let ciYml = try readSource(".github/workflows/ci.yml")
+        let sources = try swiftFiles(under: "Sources").map { url in
+            let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+            let rel = url.path.hasPrefix(prefix) ? String(url.path.dropFirst(prefix.count)) : url.lastPathComponent
+            return (relPath: rel, content: try String(contentsOf: url, encoding: .utf8))
         }
 
-        for fileURL in try swiftFiles(under: "Sources") {
-            let content = try String(contentsOf: fileURL, encoding: .utf8)
-            XCTAssertFalse(
-                content.contains("Capibara"),
-                "User-facing 'Capibara' naming regression found in \(fileURL.path)"
-            )
+        let failures = Self.validateBrandAndEntry(
+            mascotSource: mascot,
+            buildScript: buildScript,
+            agentsDoc: agentsDoc,
+            higDoc: higDoc,
+            readmeDoc: readmeDoc,
+            contributingDoc: contributingDoc,
+            ciYml: ciYml,
+            swiftSources: sources,
+            defaultLauncherHotkey: CapiPreferences.default.launcherHotkey
+        )
+        XCTAssertTrue(failures.isEmpty, "Gate U-1 failed:\n\(failures.joined(separator: "\n"))")
+    }
+
+    static func validateBrandAndEntry(
+        mascotSource: String,
+        buildScript: String,
+        agentsDoc: String,
+        higDoc: String,
+        readmeDoc: String,
+        contributingDoc: String,
+        ciYml: String,
+        swiftSources: [(relPath: String, content: String)],
+        defaultLauncherHotkey: HotkeyBinding
+    ) -> [String] {
+        var failures: [String] = []
+        let mascotStripped = stripSwiftCommentsPreservingLines(mascotSource)
+        for req in ["0xECEAE3", "0xD1CDC4", "0x9B978E", "0x161817", "dash:", "superP: Double = 3.6"] {
+            if !mascotSource.contains(req) {
+                failures.append("Locked Titanium Mascot invariant '\(req)' missing from MascotRenderer.swift")
+            }
         }
+        if let mouthRegex = try? NSRegularExpression(pattern: #"\b(?:mouth(?:Path|Rect|Arc|Shape|Curve)?|smile(?:Arc|Mouth)?)\b"#, options: [.caseInsensitive]) {
+            let range = NSRange(location: 0, length: (mascotStripped as NSString).length)
+            if mouthRegex.numberOfMatches(in: mascotStripped, range: range) > 0 {
+                failures.append("Locked Titanium Mascot must stay mouthless; forbidden mouth/smile identifier found")
+            }
+        }
+
+        if !buildScript.contains("Kooro.app") {
+            failures.append("build_kooro.sh must package Kooro.app")
+        }
+        if !buildScript.contains("com.kooro.app") {
+            failures.append("build_kooro.sh must use bundle ID com.kooro.app")
+        }
+
+        if defaultLauncherHotkey != .doubleModifier(.command) {
+            failures.append("CapiPreferences.default.launcherHotkey must remain .doubleModifier(.command) (⌘⌘), got \(defaultLauncherHotkey)")
+        }
+
+        for (label, doc) in [
+            ("AGENTS.md", agentsDoc),
+            ("LIQUID_GLASS_HIG_STANDARD.md", higDoc),
+            ("README.md", readmeDoc)
+        ] {
+            if !doc.contains("⌘⌘") {
+                failures.append("Canonical core Launcher trigger ⌘⌘ missing from \(label)")
+            }
+            for bad in ["⌥Space Spotlight", "⌥Space 启动器", "Option+Space"] {
+                if doc.contains(bad) {
+                    failures.append("Forbidden launcher trigger '\(bad)' found in \(label); core entry is ⌘⌘")
+                }
+            }
+        }
+
+        for (label, doc) in [
+            (".github/workflows/ci.yml", ciYml),
+            ("README.md", readmeDoc),
+            ("CONTRIBUTING.md", contributingDoc)
+        ] {
+            if !doc.contains("Kooro.app") {
+                failures.append("\(label) must reference Kooro.app")
+            }
+            if doc.contains("Capi.app") {
+                failures.append("Stale app name 'Capi.app' found in \(label); must be Kooro.app")
+            }
+            if doc.contains("build_app.sh") {
+                failures.append("Stale packaging script 'build_app.sh' found in \(label); must use build_kooro.sh")
+            }
+        }
+
+        for ciReq in ["build_kooro.sh", "--smoke-test", "--verify-uiux-gates", "agent_guard.py"] {
+            if !ciYml.contains(ciReq) {
+                failures.append(".github/workflows/ci.yml missing required CI gate '\(ciReq)'")
+            }
+        }
+
+        for file in swiftSources where file.content.contains("Capibara") {
+            failures.append("User-facing 'Capibara' naming regression found in \(file.relPath)")
+        }
+        return failures
     }
 
     // MARK: - Gate U-2: Keyboard-First Product Philosophy
 
     func testKeyboardFirstPhilosophyForbidsMouseNagBars() throws {
+        let root = try Self.repoRootURL()
+        var viewAndStateSources: [(relPath: String, content: String)] = []
+        for dir in ["Sources/Capi/Views", "Sources/Capi/State"] {
+            for fileURL in try swiftFiles(under: dir) {
+                let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+                let rel = fileURL.path.hasPrefix(prefix) ? String(fileURL.path.dropFirst(prefix.count)) : fileURL.lastPathComponent
+                viewAndStateSources.append((rel, try String(contentsOf: fileURL, encoding: .utf8)))
+            }
+        }
+
+        let launcherViewFiles = try swiftFiles(under: "Sources/Capi/Views/Launcher")
+        let interactiveURLs = try [
+            "Sources/Capi/Views/RootLauncherView.swift",
+            "Sources/Capi/Views/ExpandingComposerField.swift",
+            "Sources/Capi/Views/ClipboardHistoryView.swift",
+            "Sources/Capi/Views/ActionsPopoverView.swift",
+            "Sources/Capi/Views/Assistant/MenuBarCockpitView.swift"
+        ].map { try Self.repoRootURL().appendingPathComponent($0) } + launcherViewFiles
+        let interactiveViews = try interactiveURLs.map { url in
+            (fileName: url.lastPathComponent, content: try String(contentsOf: url, encoding: .utf8))
+        }
+
+        let failures = Self.validateSlopAndMouseGestures(
+            viewAndStateSources: viewAndStateSources,
+            interactiveViews: interactiveViews
+        )
+        XCTAssertTrue(failures.isEmpty, "Gate U-2 slop/gesture check failed:\n\(failures.joined(separator: "\n"))")
+    }
+
+    static func validateSlopAndMouseGestures(
+        viewAndStateSources: [(relPath: String, content: String)],
+        interactiveViews: [(fileName: String, content: String)]
+    ) -> [String] {
+        var failures: [String] = []
         let forbiddenSymbols = [
             "frontmostContextBar",
             "shouldShowFrontmostContextBar",
@@ -103,48 +216,34 @@ final class UIUXPhilosophyGateTests: XCTestCase {
             "跨引擎不断流",
             "换引擎不断流",
             "100% 本地",
-            "毫秒检索"
+            "毫秒检索",
+            #"compactTag("本地记忆")"#,
+            #"compactTag("Auto 权限")"#,
+            "感知正常"
         ]
-        for dir in ["Sources/Capi/Views", "Sources/Capi/State"] {
-            for fileURL in try swiftFiles(under: dir) {
-                let content = try String(contentsOf: fileURL, encoding: .utf8)
-                for symbol in forbiddenSymbols {
-                    XCTAssertFalse(
-                        content.contains(symbol),
-                        "Keyboard-First violation '\(symbol)' found in \(fileURL.path)"
-                    )
-                }
+        for file in viewAndStateSources {
+            let stripped = stripSwiftCommentsPreservingLines(file.content)
+            for symbol in forbiddenSymbols where stripped.contains(symbol) {
+                failures.append("Keyboard-First / Zero-Slop violation '\(symbol)' found in \(file.relPath)")
             }
         }
 
-        let launcherViewFiles = try swiftFiles(under: "Sources/Capi/Views/Launcher")
-        let interactiveFiles = try [
-            "Sources/Capi/Views/RootLauncherView.swift",
-            "Sources/Capi/Views/ExpandingComposerField.swift",
-            "Sources/Capi/Views/ClipboardHistoryView.swift",
-            "Sources/Capi/Views/ActionsPopoverView.swift",
-            "Sources/Capi/Views/Assistant/MenuBarCockpitView.swift"
-        ].map { try Self.repoRootURL().appendingPathComponent($0) } + launcherViewFiles
-
-        for fileURL in interactiveFiles {
-            let stripped = Self.stripSwiftCommentsPreservingLines(try String(contentsOf: fileURL, encoding: .utf8))
-            XCTAssertFalse(
-                stripped.contains(".onTapGesture"),
-                "Interactive elements in \(fileURL.lastPathComponent) must use keyboard-accessible Button controls, never .onTapGesture"
-            )
-            XCTAssertFalse(
-                stripped.contains("TapGesture("),
-                "Interactive elements in \(fileURL.lastPathComponent) must not use raw TapGesture("
-            )
-            XCTAssertFalse(
-                stripped.contains(".onLongPressGesture"),
-                "Interactive elements in \(fileURL.lastPathComponent) must not hide functionality behind .onLongPressGesture"
-            )
-            XCTAssertFalse(
-                stripped.contains("allowsHitTesting(isHovered") || stripped.contains("allowsHitTesting(hover"),
-                "Interactive elements in \(fileURL.lastPathComponent) must not gate hit-testing on mouse hover"
-            )
+        for view in interactiveViews {
+            let stripped = stripSwiftCommentsPreservingLines(view.content)
+            if stripped.contains(".onTapGesture") {
+                failures.append("Interactive elements in \(view.fileName) must use keyboard-accessible Button controls, never .onTapGesture")
+            }
+            if stripped.contains("TapGesture(") {
+                failures.append("Interactive elements in \(view.fileName) must not use raw TapGesture(")
+            }
+            if stripped.contains(".onLongPressGesture") {
+                failures.append("Interactive elements in \(view.fileName) must not hide functionality behind .onLongPressGesture")
+            }
+            if stripped.contains("allowsHitTesting(isHovered") || stripped.contains("allowsHitTesting(hover") {
+                failures.append("Interactive elements in \(view.fileName) must not gate hit-testing on mouse hover")
+            }
         }
+        return failures
     }
 
     func testZeroMouseOnlyInteractiveControls() throws {
@@ -157,88 +256,23 @@ final class UIUXPhilosophyGateTests: XCTestCase {
             "Sources/Capi/Views/ActionsPopoverView.swift"
         ]
 
-        let validKeyTokens = ["↵", "Esc", "Tab", "⌫", "⌘", "⌃", "⌥", "⇧", "↑", "↓"]
-        let bindingArgRegex = try NSRegularExpression(
-            pattern: #"(?:\.capiKeyboardBinding\(|shortcut:\s*)"([^"]+)""#
-        )
-        let stringLiteralRegex = try NSRegularExpression(pattern: #""([^"\\]*(?:\\.[^"\\]*)*)""#)
-        let hoverIfButtonRegex = try NSRegularExpression(
-            pattern: #"if\s+(?:isHovered|hovered)\b[^\{]*\{[^\}]*\bButton\b"#,
-            options: [.dotMatchesLineSeparators]
-        )
-
         var totalButtonsAudited = 0
         var totalBindingsChecked = 0
+        var allFailures: [String] = []
 
         for relPath in keyboardSurfacePaths {
             let raw = try readSource(relPath)
-            let stripped = Self.stripSwiftCommentsPreservingLines(raw)
-
-            XCTAssertFalse(
-                stripped.contains("点击"),
-                "Zero Mouse-Only violation: '点击' found in \(relPath); keep copy keyboard-first"
+            allFailures.append(
+                contentsOf: Self.validateZeroMouseOnlySurface(
+                    relPath: relPath,
+                    rawSource: raw,
+                    buttonsAudited: &totalButtonsAudited,
+                    bindingsChecked: &totalBindingsChecked
+                )
             )
-
-            let nsStripped = stripped as NSString
-            let fullRange = NSRange(location: 0, length: nsStripped.length)
-            for match in stringLiteralRegex.matches(in: stripped, range: fullRange) {
-                let literal = nsStripped.substring(with: match.range(at: 1))
-                XCTAssertFalse(
-                    literal.contains("Click") || literal.contains("click"),
-                    "Zero Mouse-Only violation: mouse click wording '\(literal)' in \(relPath)"
-                )
-            }
-
-            XCTAssertEqual(
-                hoverIfButtonRegex.numberOfMatches(in: stripped, range: fullRange),
-                0,
-                "Hover-gated Button found in \(relPath); controls must remain keyboard-reachable without mouse hover"
-            )
-
-            let sanitized = Self.blankContextMenuBlocks(in: stripped)
-            let buttons = Self.extractStandaloneButtonsAndModifierChains(in: sanitized)
-
-            if relPath == "Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift" {
-                XCTAssertEqual(
-                    buttons.count,
-                    0,
-                    "LauncherStageDetailViews.swift must have 0 standalone Buttons; replace mouse-guiding stage pills with passive StageKeycapFooterBar hints"
-                )
-            } else {
-                XCTAssertGreaterThan(buttons.count, 0, "Expected at least one Button in \(relPath)")
-            }
-
-            if relPath == "Sources/Capi/Views/Launcher/LauncherSearchWellView.swift"
-                || relPath == "Sources/Capi/Views/ClipboardHistoryView.swift"
-            {
-                XCTAssertFalse(
-                    stripped.contains("\"chevron.left\""),
-                    "Mouse-guiding chevron.left back button is forbidden in \(relPath); use Esc passive keycap hint"
-                )
-                XCTAssertFalse(
-                    stripped.contains("\"arrow.left\""),
-                    "Mouse-guiding arrow.left back button is forbidden in \(relPath); use Esc passive keycap hint"
-                )
-            }
-
-            for btn in buttons {
-                totalButtonsAudited += 1
-                XCTAssertTrue(
-                    btn.source.contains(".capiKeyboardBinding("),
-                    "Mouse-Only Button at \(relPath):\(btn.line) lacks .capiKeyboardBinding(\"...\") keyboard shortcut contract"
-                )
-            }
-
-            for match in bindingArgRegex.matches(in: stripped, range: fullRange) {
-                let shortcutArg = nsStripped.substring(with: match.range(at: 1))
-                totalBindingsChecked += 1
-                XCTAssertTrue(
-                    validKeyTokens.contains(where: { shortcutArg.contains($0) }),
-                    "Declared shortcut '\(shortcutArg)' in \(relPath) must include a valid keyboard token (\(validKeyTokens.joined(separator: ", ")))"
-                )
-            }
         }
 
+        XCTAssertTrue(allFailures.isEmpty, "Zero Mouse-Only control failures:\n\(allFailures.joined(separator: "\n"))")
         XCTAssertGreaterThanOrEqual(
             totalButtonsAudited,
             15,
@@ -251,34 +285,112 @@ final class UIUXPhilosophyGateTests: XCTestCase {
         )
 
         let modelSource = try readSource("Sources/Capi/State/CapiAppModel.swift")
-        XCTAssertTrue(
-            modelSource.contains("func handlePanelKeyCommand("),
-            "CapiAppModel must centralize keyboard shortcuts in handlePanelKeyCommand(...)"
-        )
-        for requiredCase in ["toggleRoute", "cycleEngine", "cycleModel", "cycleEffort", "stopWorker", "approvePending", "ignorePending", "guardrailPending", "saveRecallMemory", "markRead", "openPrivacy"] {
-            XCTAssertTrue(
-                modelSource.contains("\"\(requiredCase)\""),
-                "Universal ⌘K contextual action '\(requiredCase)' missing from CapiAppModel.swift"
-            )
+        let modelFailures = Self.validateAppModelContextualShortcuts(modelSource)
+        XCTAssertTrue(modelFailures.isEmpty, "CapiAppModel ⌘K contract failed:\n\(modelFailures.joined(separator: "\n"))")
+    }
+
+    static func validateZeroMouseOnlySurface(
+        relPath: String,
+        rawSource: String,
+        buttonsAudited: inout Int,
+        bindingsChecked: inout Int
+    ) -> [String] {
+        var failures: [String] = []
+        let validKeyTokens = ["↵", "Esc", "Tab", "⌫", "⌘", "⌃", "⌥", "⇧", "↑", "↓"]
+        guard let bindingArgRegex = try? NSRegularExpression(pattern: #"(?:\.capiKeyboardBinding\(|shortcut:\s*)"([^"]+)""#),
+              let stringLiteralRegex = try? NSRegularExpression(pattern: #""([^"\\]*(?:\\.[^"\\]*)*)""#),
+              let hoverIfButtonRegex = try? NSRegularExpression(
+                  pattern: #"if\s+(?:isHovered|hovered)\b[^\{]*\{[^\}]*\bButton\b"#,
+                  options: [.dotMatchesLineSeparators]
+              )
+        else {
+            return ["Regex compile failure"]
         }
 
-        // Every ContextualAction in ⌘K menu MUST declare a non-empty keyboard shortcut badge.
-        let emptyContextualShortcutRegex = try NSRegularExpression(
+        let stripped = stripSwiftCommentsPreservingLines(rawSource)
+        if stripped.contains("点击") {
+            failures.append("Zero Mouse-Only violation: '点击' found in \(relPath); keep copy keyboard-first")
+        }
+
+        let nsStripped = stripped as NSString
+        let fullRange = NSRange(location: 0, length: nsStripped.length)
+        for match in stringLiteralRegex.matches(in: stripped, range: fullRange) {
+            let literal = nsStripped.substring(with: match.range(at: 1))
+            if literal.contains("Click") || literal.contains("click") {
+                failures.append("Zero Mouse-Only violation: mouse click wording '\(literal)' in \(relPath)")
+            }
+        }
+
+        if hoverIfButtonRegex.numberOfMatches(in: stripped, range: fullRange) != 0 {
+            failures.append("Hover-gated Button found in \(relPath); controls must remain keyboard-reachable without mouse hover")
+        }
+
+        let sanitized = blankContextMenuBlocks(in: stripped)
+        let buttons = extractStandaloneButtonsAndModifierChains(in: sanitized)
+
+        if relPath == "Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift" {
+            if !buttons.isEmpty {
+                failures.append("LauncherStageDetailViews.swift must have 0 standalone Buttons; replace mouse-guiding stage pills with passive StageKeycapFooterBar hints")
+            }
+        } else if buttons.isEmpty {
+            failures.append("Expected at least one Button in \(relPath)")
+        }
+
+        if relPath == "Sources/Capi/Views/Launcher/LauncherSearchWellView.swift"
+            || relPath == "Sources/Capi/Views/ClipboardHistoryView.swift"
+        {
+            if stripped.contains("\"chevron.left\"") {
+                failures.append("Mouse-guiding chevron.left back button is forbidden in \(relPath); use Esc passive keycap hint")
+            }
+            if stripped.contains("\"arrow.left\"") {
+                failures.append("Mouse-guiding arrow.left back button is forbidden in \(relPath); use Esc passive keycap hint")
+            }
+        }
+
+        for btn in buttons {
+            buttonsAudited += 1
+            if !btn.source.contains(".capiKeyboardBinding(") {
+                failures.append("Mouse-Only Button at \(relPath):\(btn.line) lacks .capiKeyboardBinding(\"...\") keyboard shortcut contract")
+            }
+        }
+
+        for match in bindingArgRegex.matches(in: stripped, range: fullRange) {
+            let shortcutArg = nsStripped.substring(with: match.range(at: 1))
+            bindingsChecked += 1
+            if !validKeyTokens.contains(where: { shortcutArg.contains($0) }) {
+                failures.append("Declared shortcut '\(shortcutArg)' in \(relPath) must include a valid keyboard token (\(validKeyTokens.joined(separator: ", ")))")
+            }
+        }
+
+        return failures
+    }
+
+    static func validateAppModelContextualShortcuts(_ modelSource: String) -> [String] {
+        var failures: [String] = []
+        if !modelSource.contains("func handlePanelKeyCommand(") {
+            failures.append("CapiAppModel must centralize keyboard shortcuts in handlePanelKeyCommand(...)")
+        }
+        for requiredCase in ["toggleRoute", "cycleEngine", "cycleModel", "cycleEffort", "stopWorker", "approvePending", "ignorePending", "guardrailPending", "saveRecallMemory", "markRead", "openPrivacy"] {
+            if !modelSource.contains("\"\(requiredCase)\"") {
+                failures.append("Universal ⌘K contextual action '\(requiredCase)' missing from CapiAppModel.swift")
+            }
+        }
+        if let emptyContextualShortcutRegex = try? NSRegularExpression(
             pattern: #"ContextualAction\([^\)]*shortcut:\s*"""#,
             options: [.dotMatchesLineSeparators]
-        )
-        let modelStripped = Self.stripSwiftCommentsPreservingLines(modelSource)
-        let modelRange = NSRange(location: 0, length: (modelStripped as NSString).length)
-        XCTAssertEqual(
-            emptyContextualShortcutRegex.numberOfMatches(in: modelStripped, range: modelRange),
-            0,
-            "Found ContextualAction with empty literal shortcut:\"\"; every ⌘K item must advertise a keyboard shortcut"
-        )
+        ) {
+            let modelStripped = stripSwiftCommentsPreservingLines(modelSource)
+            let modelRange = NSRange(location: 0, length: (modelStripped as NSString).length)
+            if emptyContextualShortcutRegex.numberOfMatches(in: modelStripped, range: modelRange) != 0 {
+                failures.append("Found ContextualAction with empty literal shortcut:\"\"; every ⌘K item must advertise a keyboard shortcut")
+            }
+        }
+        return failures
     }
 
     // MARK: - Swift AST / Balanced-Brace Scanner Helpers
 
-    private static func stripSwiftCommentsPreservingLines(_ source: String) -> String {
+    static func stripSwiftCommentsPreservingLines(_ source: String) -> String {
         let chars = Array(source)
         var out = chars
         var i = 0
@@ -484,7 +596,6 @@ final class UIUXPhilosophyGateTests: XCTestCase {
                     if cursor < chars.count && chars[cursor] == "(" {
                         cursor = skipBalanced(in: chars, from: cursor, open: "(", close: ")")
                     }
-                    // Consume primary trailing closure + labelled closures (`label: { ... }`)
                     while true {
                         var peek = cursor
                         while peek < chars.count && chars[peek].isWhitespace { peek += 1 }
@@ -506,7 +617,6 @@ final class UIUXPhilosophyGateTests: XCTestCase {
                         }
                         break
                     }
-                    // Consume chained `.modifier(...)` / `.modifier { ... }`
                     while true {
                         var peek = cursor
                         while peek < chars.count && chars[peek].isWhitespace { peek += 1 }
@@ -543,35 +653,27 @@ final class UIUXPhilosophyGateTests: XCTestCase {
 
     func testWindowShadowContractPreventsOuterBlackBorder() throws {
         let panelSource = try readSource("Sources/Capi/App/LauncherPanel.swift")
-        XCTAssertTrue(
-            panelSource.contains("self.hasShadow = false"),
-            "LauncherPanel must disable AppKit WindowServer shadow when using shadowGutter glass shadows"
-        )
-        XCTAssertFalse(
-            panelSource.contains("self.hasShadow = true"),
-            "Setting LauncherPanel.hasShadow = true causes macOS WindowServer 1pt solid black rim around glass shadows"
-        )
+        let failures = Self.validateWindowShadowContract(panelSource)
+        XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
+
+    static func validateWindowShadowContract(_ panelSource: String) -> [String] {
+        var failures: [String] = []
+        let stripped = stripSwiftCommentsPreservingLines(panelSource)
+        if !stripped.contains("self.hasShadow = false") {
+            failures.append("LauncherPanel must disable AppKit WindowServer shadow when using shadowGutter glass shadows")
+        }
+        if stripped.contains("self.hasShadow = true") {
+            failures.append("Setting LauncherPanel.hasShadow = true causes macOS WindowServer 1pt solid black rim around glass shadows")
+        }
+        return failures
     }
 
     // MARK: - Gate U-4: Native macOS 26 Spotlight Single-Sheet Glass & Controls
 
     func testSpotlightSingleSheetNoBoxInBoxOrLegacySegmentedControls() throws {
         let header = try readSource("Sources/Capi/Views/Launcher/LauncherSearchWellView.swift")
-        XCTAssertFalse(header.contains("wellBackgroundShape"), "LauncherSearchWellView must sit directly on primary glass shell without nested well box")
-        XCTAssertFalse(header.contains("wellStrokeShape"), "LauncherSearchWellView must not draw a nested search-well stroke frame")
-        XCTAssertFalse(header.contains(".pickerStyle(.segmented)"), "Row 2 route selector must use native Spotlight capsule pills, not AppKit segmented blue chrome")
-        XCTAssertFalse(header.contains(".menuIndicator(.visible)"), "Row 2 menus must use unified spotlightMenuPill indicators")
-        XCTAssertFalse(
-            header.contains(".menuStyle(.borderlessButton)"),
-            "SwiftUI Menu .borderlessButton strips capsule fills on Liquid Glass; use spotlightMenuPill Button + native NSMenu"
-        )
-        XCTAssertLessThanOrEqual(
-            occurrences(of: "prominent: true", in: header),
-            1,
-            "Apple HIG allows at most ONE prominent accent control on LauncherSearchWellView"
-        )
-
-        var floatingPanels = try [
+        var floatingPanelURLs = try [
             "Sources/Capi/Views/RootLauncherView.swift",
             "Sources/Capi/Views/CapiPanelRootView.swift",
             "Sources/Capi/Views/ClipboardHistoryView.swift",
@@ -580,76 +682,169 @@ final class UIUXPhilosophyGateTests: XCTestCase {
             "Sources/Capi/Views/Assistant/MenuBarCockpitView.swift",
             "Sources/Capi/Views/Notification/CapiNotificationBanner.swift"
         ].map { try Self.repoRootURL().appendingPathComponent($0) }
-        floatingPanels.append(contentsOf: try swiftFiles(under: "Sources/Capi/Views/Launcher"))
-
-        for panelURL in floatingPanels {
-            let content = Self.stripSwiftCommentsPreservingLines(try String(contentsOf: panelURL, encoding: .utf8))
-            XCTAssertFalse(
-                content.contains(".pickerStyle(.segmented)"),
-                "Floating glass panel \(panelURL.lastPathComponent) must use native L2 sliding capsule pills instead of .pickerStyle(.segmented)"
-            )
-            XCTAssertFalse(
-                content.contains(".menuStyle(.borderlessButton)"),
-                "Floating glass panel \(panelURL.lastPathComponent) must not use .menuStyle(.borderlessButton)"
-            )
+        floatingPanelURLs.append(contentsOf: try swiftFiles(under: "Sources/Capi/Views/Launcher"))
+        let floatingPanels = try floatingPanelURLs.map { url in
+            (fileName: url.lastPathComponent, content: try String(contentsOf: url, encoding: .utf8))
         }
+
+        let failures = Self.validateSingleSheetGlassControls(searchWellSource: header, floatingPanels: floatingPanels)
+        XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
+
+    static func validateSingleSheetGlassControls(
+        searchWellSource: String,
+        floatingPanels: [(fileName: String, content: String)]
+    ) -> [String] {
+        var failures: [String] = []
+        let headerStripped = stripSwiftCommentsPreservingLines(searchWellSource)
+        if headerStripped.contains("wellBackgroundShape") {
+            failures.append("LauncherSearchWellView must sit directly on primary glass shell without nested well box")
+        }
+        if headerStripped.contains("wellStrokeShape") {
+            failures.append("LauncherSearchWellView must not draw a nested search-well stroke frame")
+        }
+        if headerStripped.contains(".pickerStyle(.segmented)") {
+            failures.append("Row 2 route selector must use native Spotlight capsule pills, not AppKit segmented blue chrome")
+        }
+        if headerStripped.contains(".menuIndicator(.visible)") {
+            failures.append("Row 2 menus must use unified spotlightMenuPill indicators")
+        }
+        if headerStripped.contains(".menuStyle(.borderlessButton)") {
+            failures.append("SwiftUI Menu .borderlessButton strips capsule fills on Liquid Glass; use spotlightMenuPill Button + native NSMenu")
+        }
+        if occurrences(of: "prominent: true", in: headerStripped) > 1 {
+            failures.append("Apple HIG allows at most ONE prominent accent control on LauncherSearchWellView")
+        }
+
+        for panel in floatingPanels {
+            let content = stripSwiftCommentsPreservingLines(panel.content)
+            if content.contains(".pickerStyle(.segmented)") {
+                failures.append("Floating glass panel \(panel.fileName) must use native L2 sliding capsule pills instead of .pickerStyle(.segmented)")
+            }
+            if content.contains(".menuStyle(.borderlessButton)") {
+                failures.append("Floating glass panel \(panel.fileName) must not use .menuStyle(.borderlessButton)")
+            }
+        }
+        return failures
     }
 
     // MARK: - Gate U-5: Spotlight Zero-Jitter Top-Pinned Motion
 
     func testSpotlightMotionForbidsPerKeystrokeHeightAndRowAnimation() throws {
         let panelSource = try readSource("Sources/Capi/App/LauncherPanel.swift")
-        XCTAssertFalse(
-            panelSource.contains("animator().setFrame"),
-            "AppKit bottom-left animator().setFrame causes vertical top-edge bounce; use top-pinned curtain resize"
-        )
-
         let modelSource = try readSource("Sources/Capi/State/CapiAppModel.swift")
-        XCTAssertTrue(
-            modelSource.contains("static let canonicalLauncherIdleHeight"),
-            "CapiAppModel must define a fixed canonicalLauncherIdleHeight to eliminate per-keystroke height jitter"
+        let launcherView = try readSource("Sources/Capi/Views/RootLauncherView.swift")
+        let failures = Self.validateZeroJitterMotion(
+            panelSource: panelSource,
+            modelSource: modelSource,
+            launcherViewSource: launcherView
         )
+        XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
+
+    static func validateZeroJitterMotion(
+        panelSource: String,
+        modelSource: String,
+        launcherViewSource: String
+    ) -> [String] {
+        var failures: [String] = []
+        if panelSource.contains("animator().setFrame") {
+            failures.append("AppKit bottom-left animator().setFrame causes vertical top-edge bounce; use top-pinned curtain resize")
+        }
+        if !modelSource.contains("static let canonicalLauncherIdleHeight") {
+            failures.append("CapiAppModel must define a fixed canonicalLauncherIdleHeight to eliminate per-keystroke height jitter")
+        }
         if let fnRange = modelSource.range(of: "func notifyDesiredPanelHeight()"),
            let bodyEnd = modelSource.range(of: "private func flushDesiredPanelSize()", range: fnRange.upperBound..<modelSource.endIndex)
         {
             let notifyBody = String(modelSource[fnRange.lowerBound..<bodyEnd.lowerBound])
-            XCTAssertFalse(
-                notifyBody.contains("Task.yield()"),
-                "notifyDesiredPanelHeight() must sync panel size synchronously on @MainActor instead of deferring 1 frame"
-            )
+            if notifyBody.contains("Task.yield()") {
+                failures.append("notifyDesiredPanelHeight() must sync panel size synchronously on @MainActor instead of deferring 1 frame")
+            }
         } else {
-            XCTFail("Could not locate notifyDesiredPanelHeight() in CapiAppModel.swift")
+            failures.append("Could not locate notifyDesiredPanelHeight() in CapiAppModel.swift")
         }
 
-        let launcherView = try readSource("Sources/Capi/Views/RootLauncherView.swift")
-        XCTAssertFalse(launcherView.contains("value: itemIDs"), "High-frequency keystroke filtering must not animate row diffs")
-        XCTAssertFalse(launcherView.contains("value: idleContentKind"), "Empty/filtered stage swap must not overlap rows via animated crossfade")
-        XCTAssertFalse(launcherView.contains("matchedGeometryEffect(id: \"launcherSel\""), "Row highlight must update instantaneously without sluggish glide lag")
+        if launcherViewSource.contains("value: itemIDs") {
+            failures.append("High-frequency keystroke filtering must not animate row diffs")
+        }
+        if launcherViewSource.contains("value: idleContentKind") {
+            failures.append("Empty/filtered stage swap must not overlap rows via animated crossfade")
+        }
+        if launcherViewSource.contains("matchedGeometryEffect(id: \"launcherSel\"") {
+            failures.append("Row highlight must update instantaneously without sluggish glide lag")
+        }
+        return failures
     }
 
     // MARK: - Gate U-6: 120fps Scroll Virtualization, Pre-Rasterized Icons & Hover Immunity
 
     func testScrollPerformanceArchitectureVirtualizationAndComplexity() throws {
         let launcherView = try readSource("Sources/Capi/Views/RootLauncherView.swift")
-        XCTAssertTrue(launcherView.contains("LazyVStack("), "RootLauncherView must virtualize live rows with LazyVStack")
-        XCTAssertFalse(launcherView.contains("appShortcutDigit(for:"), "Do not run O(N) appShortcutDigit lookup inside ForEach rows")
-        XCTAssertFalse(launcherView.contains("LauncherRowButtonBody"), "Launcher rows must stay stateless on hover during fast scroll")
-        XCTAssertTrue(launcherView.contains("NSView.boundsDidChangeNotification"), "Launcher must suppress hover churn during scroll bounds changes")
-        XCTAssertTrue(launcherView.contains("NSScrollView.didLiveScrollNotification"), "Launcher must suppress hover churn during live scroll")
-        XCTAssertTrue(launcherView.contains("ScrollHoverTracker"), "RootLauncherView must isolate scroll/pointer timestamps in non-observable ScrollHoverTracker")
-        XCTAssertFalse(launcherView.contains("@State private var scrollHoverSuppressedUntil"), "Never store scroll-frame timestamps in @State (causes per-frame body invalidation)")
-
         let clipboardView = try readSource("Sources/Capi/Views/ClipboardHistoryView.swift")
-        XCTAssertTrue(clipboardView.contains("NSView.boundsDidChangeNotification"), "Clipboard must suppress hover churn during scroll bounds changes")
-        XCTAssertTrue(clipboardView.contains("NSScrollView.didLiveScrollNotification"), "Clipboard must suppress hover churn during live scroll")
-        XCTAssertTrue(clipboardView.contains("ScrollHoverTracker"), "ClipboardHistoryView must isolate scroll/pointer timestamps in non-observable ScrollHoverTracker")
-        XCTAssertFalse(clipboardView.contains("value: entryIDs"), "Clipboard scroll container must not wrap LazyVStack in animated entryIDs diffs")
-        XCTAssertFalse(clipboardView.contains("value: hoveredClipboardID"), "Clipboard scroll container must not wrap LazyVStack in animated hover diffs")
-
         let iconCache = try readSource("Sources/Capi/System/AppActionService.swift")
-        XCTAssertTrue(iconCache.contains("NSBitmapImageRep"), "AppIconCache must pre-rasterize icons into bounded NSBitmapImageRep bitmaps")
-        XCTAssertTrue(iconCache.contains("min(96"), "AppIconCache bitmap side must remain bounded <= 96px for 120fps scroll performance")
-        XCTAssertTrue(iconCache.contains("func prewarm("), "AppIconCache must support prewarming bundle icons off critical scroll frames")
+        let failures = Self.validateScrollPerformance(
+            launcherViewSource: launcherView,
+            clipboardViewSource: clipboardView,
+            iconCacheSource: iconCache
+        )
+        XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
+
+    static func validateScrollPerformance(
+        launcherViewSource: String,
+        clipboardViewSource: String,
+        iconCacheSource: String
+    ) -> [String] {
+        var failures: [String] = []
+        if !launcherViewSource.contains("LazyVStack(") {
+            failures.append("RootLauncherView must virtualize live rows with LazyVStack")
+        }
+        if launcherViewSource.contains("appShortcutDigit(for:") {
+            failures.append("Do not run O(N) appShortcutDigit lookup inside ForEach rows")
+        }
+        if launcherViewSource.contains("LauncherRowButtonBody") {
+            failures.append("Launcher rows must stay stateless on hover during fast scroll")
+        }
+        if !launcherViewSource.contains("NSView.boundsDidChangeNotification") {
+            failures.append("Launcher must suppress hover churn during scroll bounds changes")
+        }
+        if !launcherViewSource.contains("NSScrollView.didLiveScrollNotification") {
+            failures.append("Launcher must suppress hover churn during live scroll")
+        }
+        if !launcherViewSource.contains("ScrollHoverTracker") {
+            failures.append("RootLauncherView must isolate scroll/pointer timestamps in non-observable ScrollHoverTracker")
+        }
+        if launcherViewSource.contains("@State private var scrollHoverSuppressedUntil") {
+            failures.append("Never store scroll-frame timestamps in @State (causes per-frame body invalidation)")
+        }
+
+        if !clipboardViewSource.contains("NSView.boundsDidChangeNotification") {
+            failures.append("Clipboard must suppress hover churn during scroll bounds changes")
+        }
+        if !clipboardViewSource.contains("NSScrollView.didLiveScrollNotification") {
+            failures.append("Clipboard must suppress hover churn during live scroll")
+        }
+        if !clipboardViewSource.contains("ScrollHoverTracker") {
+            failures.append("ClipboardHistoryView must isolate scroll/pointer timestamps in non-observable ScrollHoverTracker")
+        }
+        if clipboardViewSource.contains("value: entryIDs") {
+            failures.append("Clipboard scroll container must not wrap LazyVStack in animated entryIDs diffs")
+        }
+        if clipboardViewSource.contains("value: hoveredClipboardID") {
+            failures.append("Clipboard scroll container must not wrap LazyVStack in animated hover diffs")
+        }
+
+        if !iconCacheSource.contains("NSBitmapImageRep") {
+            failures.append("AppIconCache must pre-rasterize icons into bounded NSBitmapImageRep bitmaps")
+        }
+        if !iconCacheSource.contains("min(96") {
+            failures.append("AppIconCache bitmap side must remain bounded <= 96px for 120fps scroll performance")
+        }
+        if !iconCacheSource.contains("func prewarm(") {
+            failures.append("AppIconCache must support prewarming bundle icons off critical scroll frames")
+        }
+        return failures
     }
 
     // MARK: - Gate U-7: Zero Snapshot Control Divergence on Floating Glass Panels
@@ -680,18 +875,86 @@ final class UIUXPhilosophyGateTests: XCTestCase {
     // MARK: - Gate G-3: Zero Raw Animation Literals in Views
 
     func testViewsContainZeroRawAnimationLiterals() throws {
-        let pattern = #"\.(spring|easeInOut|easeOut|easeIn|linear|interpolatingSpring|bouncy|snappy|smooth)\("#
-        let regex = try NSRegularExpression(pattern: pattern)
-
-        for fileURL in try swiftFiles(under: "Sources/Capi/Views") {
-            let content = try String(contentsOf: fileURL, encoding: .utf8)
-            let range = NSRange(content.startIndex..<content.endIndex, in: content)
-            let matches = regex.matches(in: content, range: range)
-            XCTAssertEqual(
-                matches.count,
-                0,
-                "Gate G-3 violation: raw Animation literal in \(fileURL.path); route all view animations through CapiMotion"
-            )
+        let viewFiles = try swiftFiles(under: "Sources/Capi/Views").map { url in
+            (relPath: url.path, content: try String(contentsOf: url, encoding: .utf8))
         }
+        let failures = Self.validateRawAnimations(viewFiles: viewFiles)
+        XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
+
+    static func validateRawAnimations(viewFiles: [(relPath: String, content: String)]) -> [String] {
+        var failures: [String] = []
+        let pattern = #"\.(spring|easeInOut|easeOut|easeIn|linear|interpolatingSpring|bouncy|snappy|smooth)\("#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+
+        for file in viewFiles {
+            let range = NSRange(file.content.startIndex..<file.content.endIndex, in: file.content)
+            let matches = regex.matches(in: file.content, range: range)
+            if !matches.isEmpty {
+                failures.append("Gate G-3 violation: raw Animation literal in \(file.relPath); route all view animations through CapiMotion")
+            }
+        }
+        return failures
+    }
+
+    // MARK: - Gate U-8: Ad-Hoc TCC Accessibility Recovery, Warning Toast Contrast & Menu Bar Shortcuts
+
+    func testAccessibilityTCCAndMenuBarShortcutContracts() throws {
+        let pasteService = try readSource("Sources/Capi/System/PasteService.swift")
+        let buildScript = try readSource("scripts/build_kooro.sh")
+        let appModel = try readSource("Sources/Capi/State/CapiAppModel.swift")
+        let rootView = try readSource("Sources/Capi/Views/CapiPanelRootView.swift")
+        let appDelegate = try readSource("Sources/Capi/App/AppDelegate.swift")
+
+        let failures = Self.validateTCCAndMenuBarShortcuts(
+            pasteServiceSource: pasteService,
+            buildScript: buildScript,
+            appModelSource: appModel,
+            panelRootViewSource: rootView,
+            appDelegateSource: appDelegate
+        )
+        XCTAssertTrue(failures.isEmpty, "Gate U-8 failed:\n\(failures.joined(separator: "\n"))")
+    }
+
+    static func validateTCCAndMenuBarShortcuts(
+        pasteServiceSource: String,
+        buildScript: String,
+        appModelSource: String,
+        panelRootViewSource: String,
+        appDelegateSource: String
+    ) -> [String] {
+        var failures: [String] = []
+
+        for req in ["tccutil", "\"com.kooro.app\"", "isRunningUnderAutomatedTest", "AXIsProcessTrusted()"] {
+            if !pasteServiceSource.contains(req) {
+                failures.append("Gate U-8: PasteService.swift missing TCC ghost-entry guard '\(req)'")
+            }
+        }
+
+        for req in ["OLD_CDHASH", "NEW_CDHASH", "tccutil reset Accessibility com.kooro.app", "lsregister -u"] {
+            if !buildScript.contains(req) {
+                failures.append("Gate U-8: build_kooro.sh missing ad-hoc CDHash TCC cleanup '\(req)'")
+            }
+        }
+
+        for req in ["\"com.apple.accessibility.api\"", "enum LauncherToastStyle", "func effectiveWindowSnapBinding("] {
+            if !appModelSource.contains(req) {
+                failures.append("Gate U-8: CapiAppModel.swift missing permission/snap contract '\(req)'")
+            }
+        }
+
+        for req in ["\"exclamationmark.triangle.fill\"", "statusToastStyle == .warning"] {
+            if !panelRootViewSource.contains(req) {
+                failures.append("Gate U-8: CapiPanelRootView.swift must distinguish warning toasts via '\(req)'")
+            }
+        }
+
+        for req in ["func buildStatusBarContextMenu() -> NSMenu", "applyMenuShortcut", "windowSnapSubmenu", "keyEquivalent: \"m\"", "keyEquivalent: \",\"", "keyEquivalent: \"q\""] {
+            if !appDelegateSource.contains(req) {
+                failures.append("Gate U-8: AppDelegate.swift missing menu bar shortcut contract '\(req)'")
+            }
+        }
+
+        return failures
     }
 }

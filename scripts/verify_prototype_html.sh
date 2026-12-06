@@ -16,7 +16,10 @@ if ! grep -q 'data-kooro-prototype' "$ABS_HTML"; then
   exit 1
 fi
 
-echo "==> Verifying 1:1 Design Tokens, WKWebView Geometry & Keystroke-Pro Flow on: $ABS_HTML"
+echo "==> [1/3] Running AgentGuard 1:1 token & markup audit on: $ABS_HTML"
+python3 "$ROOT_DIR/scripts/agent_guard.py" --check-file "$ABS_HTML"
+
+echo "==> [2/3] Verifying WKWebView Geometry, Computed Tokens & Keystroke-Pro Flow..."
 export KOORO_PROTOTYPE_HTML="$ABS_HTML"
 
 if head -c 1 "$ROOT_DIR/Package.swift" >/dev/null 2>&1; then
@@ -70,5 +73,14 @@ PLIST
   xcrun xctest -XCTest PrototypeFidelityGateTests /tmp/kooro-proto-test/CapiCoreTests.xctest
   xcrun xctest -XCTest LiquidGlassComplianceTests/testGateG15_DynamicIslandAndLiveActivitiesHIGCompliance /tmp/kooro-proto-test/CapiCoreTests.xctest
 fi
+
+python3 - "$ROOT_DIR/scripts/agent_guard.py" "$ABS_HTML" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("agent_guard", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.write_prototype_stamp(Path(sys.argv[2]))
+PY
 
 echo "PROTOTYPE_FIDELITY_OK: $ABS_HTML"

@@ -21,14 +21,14 @@ swift build -Xswiftc -warnings-as-errors
 # Run the full unit test suite with warnings treated as errors
 swift test -Xswiftc -warnings-as-errors
 
-# Build signed app bundle at dist/Capi.app
+# Build signed app bundle at dist/Kooro.app
 make app
 
 # Headless smoke test (isolated stores, app scan, Pinyin search)
-dist/Capi.app/Contents/MacOS/Capi --smoke-test
+dist/Kooro.app/Contents/MacOS/Kooro --smoke-test
 
-# Render high-DPI Flexoki UI snapshots for visual inspection
-dist/Capi.app/Contents/MacOS/Capi --render-snapshots .private/snapshots
+# Render high-DPI Liquid Glass UI snapshots for visual inspection
+dist/Kooro.app/Contents/MacOS/Kooro --render-snapshots .private/snapshots
 ```
 
 ---

@@ -3,6 +3,10 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
+echo "==> [0/5] Running Agent Guard Workspace Audit & Hook Backtest Self-Tests..."
+python3 "$ROOT_DIR/scripts/agent_guard.py" --audit-workspace
+python3 "$ROOT_DIR/scripts/agent_guard.py" --self-test
+
 echo "==> [1/5] Running Unit + UI/UX Philosophy Gate Tests (CapiCoreTests)..."
 if head -c 1 "$ROOT_DIR/Package.swift" >/dev/null 2>&1 && [[ -z "${KOORO_FORCE_DIRECT_XCTEST:-}" ]]; then
   cd "$ROOT_DIR"

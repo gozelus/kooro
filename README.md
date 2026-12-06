@@ -63,13 +63,13 @@ Designed around Steph Ango's warm **Flexoki** ink-and-paper palette, Capi keeps 
 
 ## Download & Install
 
-1. Download **`Capi-v0.2.0-macos-arm64.zip`** from [GitHub Releases](https://github.com/gozelus/capi/releases/latest).
-2. Unzip and move **`Capi.app`** into `/Applications`.
+1. Download **`Kooro-v0.2.0-macos-arm64.zip`** from [GitHub Releases](https://github.com/gozelus/kooro/releases/latest).
+2. Unzip and move **`Kooro.app`** into `/Applications`.
 3. Because open-source builds are ad-hoc signed rather than Apple Developer notarized, clear the quarantine attribute once if macOS Gatekeeper prompts:
 
 ```bash
-xattr -cr /Applications/Capi.app
-open /Applications/Capi.app
+xattr -cr /Applications/Kooro.app
+open /Applications/Kooro.app
 ```
 
 4. Summon the launcher anytime with **`⌘⌘`** (Double Command), open Clipboard History with **`⇧⌘V`**, or click the menu bar icon to open the **Personal Assistant Cockpit**. Enable Accessibility permission in **Settings (`⌘,`)** for `↵` auto-paste.
@@ -80,13 +80,13 @@ open /Applications/Capi.app
 # Run unit tests with warnings as errors
 swift test -Xswiftc -warnings-as-errors
 
-# Build signed app bundle at dist/Capi.app
-./scripts/build_app.sh release
+# Build signed app bundle at dist/Kooro.app
+bash ./scripts/build_kooro.sh release
 
-# Build and launch Capi
+# Build and launch Kooro
 make run
 
-# Install to /Applications/Capi.app
+# Install to /Applications/Kooro.app
 make install
 ```
 
@@ -94,10 +94,10 @@ make install
 
 ```bash
 # Verify app scan, Pinyin search, isolated Clipboard/Preferences/Memory FTS5/Quick-Note/TodoStore/HarnessRegistry
-dist/Capi.app/Contents/MacOS/Capi --smoke-test
+dist/Kooro.app/Contents/MacOS/Kooro --smoke-test
 
-# Render all 10 high-DPI Flexoki PNG UI snapshots (Launcher, Clipboard, Cockpit, Assistant, Settings)
-dist/Capi.app/Contents/MacOS/Capi --render-snapshots .private/snapshots
+# Render all 10 high-DPI Liquid Glass PNG UI snapshots (Launcher, Clipboard, Cockpit, Assistant, Settings)
+dist/Kooro.app/Contents/MacOS/Kooro --render-snapshots .private/snapshots
 ```
 
 ## Keyboard Shortcuts

@@ -1,0 +1,562 @@
+import AppKit
+import CapiCore
+import Foundation
+import XCTest
+
+/// Regression backtest suite reproducing EVERY concrete mistake reported by user feedback on Dec 6–7
+/// (`Gate G-17`). Proves every hard gate in `UIUXPhilosophyGateTests`, `LiquidGlassComplianceTests`,
+/// `PrototypeFidelityGateTests`, and `scripts/agent_guard.py` intercepts bad agent mutations cleanly.
+final class TodayFeedbackBacktestTests: XCTestCase {
+    private static func repoRootURL(filePath: String = #filePath) throws -> URL {
+        let url = URL(fileURLWithPath: filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let sourcesDir = url.appendingPathComponent("Sources/CapiCore", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: sourcesDir.path) else {
+            throw NSError(
+                domain: "TodayFeedbackBacktestTests",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Unable to locate Sources/CapiCore from \(filePath)"]
+            )
+        }
+        return url
+    }
+
+    private func readRepoFile(_ relativePath: String) throws -> String {
+        let url = try Self.repoRootURL().appendingPathComponent(relativePath)
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    // MARK: - 1. ⌥Space Hijacking Core ⌘⌘ Launcher Entry
+
+    func testBacktest01_OptionSpaceHijackRejectedInDocsPrefsAndPrototypes() async throws {
+        let agentsDoc = try readRepoFile("AGENTS.md")
+        let higDoc = try readRepoFile("Sources/Capi/Theme/LIQUID_GLASS_HIG_STANDARD.md")
+        let readmeDoc = try readRepoFile("README.md")
+        let contributingDoc = try readRepoFile("CONTRIBUTING.md")
+        let ciYml = try readRepoFile(".github/workflows/ci.yml")
+        let mascot = try readRepoFile("Sources/Capi/Views/Mascot/MascotRenderer.swift")
+        let buildScript = try readRepoFile("scripts/build_kooro.sh")
+
+        // Today's error #1a: docs or HIG proposing Option+Space / ⌥Space Spotlight as Launcher trigger
+        let hijackedAgents = agentsDoc.replacingOccurrences(of: "⌘⌘", with: "⌥Space Spotlight")
+        let docFailures = UIUXPhilosophyGateTests.validateBrandAndEntry(
+            mascotSource: mascot,
+            buildScript: buildScript,
+            agentsDoc: hijackedAgents,
+            higDoc: higDoc,
+            readmeDoc: readmeDoc,
+            contributingDoc: contributingDoc,
+            ciYml: ciYml,
+            swiftSources: [],
+            defaultLauncherHotkey: .doubleModifier(.command)
+        )
+        XCTAssertTrue(docFailures.contains { $0.contains("⌘⌘") || $0.contains("⌥Space") }, "Expected ⌥Space doc hijack rejection, got \(docFailures)")
+
+        // Today's error #1b: default launcher hotkey changed from ⌘⌘ to Option+Space
+        let prefFailures = UIUXPhilosophyGateTests.validateBrandAndEntry(
+            mascotSource: mascot,
+            buildScript: buildScript,
+            agentsDoc: agentsDoc,
+            higDoc: higDoc,
+            readmeDoc: readmeDoc,
+            contributingDoc: contributingDoc,
+            ciYml: ciYml,
+            swiftSources: [],
+            defaultLauncherHotkey: .keyChord(keyCode: 49, modifiers: [.option])
+        )
+        XCTAssertTrue(prefFailures.contains { $0.contains("⌘⌘") }, "Expected ⌥Space default hotkey rejection, got \(prefFailures)")
+
+        // Today's error #1c: HTML prototype showcasing ⌥Space instead of ⌘⌘
+        let baseHTML = Self.minimalValidPrototypeHTML()
+        let optSpaceHTML = baseHTML.replacingOccurrences(of: "⌘⌘ 唤起", with: "⌥Space 唤起")
+        let htmlFailures = try await PrototypeFidelityValidator.validate(
+            html: optSpaceHTML,
+            baseURL: URL(fileURLWithPath: NSTemporaryDirectory()),
+            contextName: "backtest-opt-space.html"
+        )
+        XCTAssertTrue(htmlFailures.contains { $0.contains("⌥Space") }, "Expected ⌥Space prototype rejection, got \(htmlFailures)")
+    }
+
+    // MARK: - 2. Capibara Naming Regression, Stale Capi.app & Mascot Alterations
+
+    func testBacktest02_BrandCapibaraCapiAppAndMascotMutationRejected() throws {
+        let agentsDoc = try readRepoFile("AGENTS.md")
+        let higDoc = try readRepoFile("Sources/Capi/Theme/LIQUID_GLASS_HIG_STANDARD.md")
+        let readmeDoc = try readRepoFile("README.md")
+        let contributingDoc = try readRepoFile("CONTRIBUTING.md")
+        let ciYml = try readRepoFile(".github/workflows/ci.yml")
+        let mascot = try readRepoFile("Sources/Capi/Views/Mascot/MascotRenderer.swift")
+        let buildScript = try readRepoFile("scripts/build_kooro.sh")
+
+        // Mutation A: User-facing "Capibara" in Sources/
+        let brandFail = UIUXPhilosophyGateTests.validateBrandAndEntry(
+            mascotSource: mascot,
+            buildScript: buildScript,
+            agentsDoc: agentsDoc,
+            higDoc: higDoc,
+            readmeDoc: readmeDoc,
+            contributingDoc: contributingDoc,
+            ciYml: ciYml,
+            swiftSources: [("Sources/Capi/Views/Banner.swift", "let appTitle = \"Capibara\"")],
+            defaultLauncherHotkey: .doubleModifier(.command)
+        )
+        XCTAssertTrue(brandFail.contains { $0.contains("Capibara") }, "Expected Capibara string rejection, got \(brandFail)")
+
+        // Mutation B: Stale Capi.app & build_app.sh in CI / README
+        let staleCI = ciYml.replacingOccurrences(of: "Kooro.app", with: "Capi.app").replacingOccurrences(of: "build_kooro.sh", with: "build_app.sh")
+        let ciFail = UIUXPhilosophyGateTests.validateBrandAndEntry(
+            mascotSource: mascot,
+            buildScript: buildScript,
+            agentsDoc: agentsDoc,
+            higDoc: higDoc,
+            readmeDoc: readmeDoc,
+            contributingDoc: contributingDoc,
+            ciYml: staleCI,
+            swiftSources: [],
+            defaultLauncherHotkey: .doubleModifier(.command)
+        )
+        XCTAssertTrue(ciFail.contains { $0.contains("Capi.app") }, "Expected stale Capi.app rejection, got \(ciFail)")
+        XCTAssertTrue(ciFail.contains { $0.contains("build_app.sh") }, "Expected stale build_app.sh rejection, got \(ciFail)")
+
+        // Mutation C: Replacing locked Titanium Silver mascot palette / seams / adding mouth geometry
+        let alteredMascot = mascot
+            .replacingOccurrences(of: "0xECEAE3", with: "0xFFFFFF")
+            .replacingOccurrences(of: "dash:", with: "solid:")
+            + "\nlet mouthPath = CGPath(rect: .zero, transform: nil)\n"
+        let mascotFail = UIUXPhilosophyGateTests.validateBrandAndEntry(
+            mascotSource: alteredMascot,
+            buildScript: buildScript,
+            agentsDoc: agentsDoc,
+            higDoc: higDoc,
+            readmeDoc: readmeDoc,
+            contributingDoc: contributingDoc,
+            ciYml: ciYml,
+            swiftSources: [],
+            defaultLauncherHotkey: .doubleModifier(.command)
+        )
+        XCTAssertTrue(mascotFail.contains { $0.contains("0xECEAE3") }, "Expected mascot palette lock rejection, got \(mascotFail)")
+        XCTAssertTrue(mascotFail.contains { $0.contains("dash:") }, "Expected mascot seam lock rejection, got \(mascotFail)")
+        XCTAssertTrue(mascotFail.contains { $0.contains("mouthless") }, "Expected mouthless mascot lock rejection, got \(mascotFail)")
+    }
+
+    // MARK: - 3. Pre-PR#5 AI-Slop Capability Pills & Mouse Nag Bars
+
+    func testBacktest03_AISlopPillsAndMouseNagBarFromTodayRejected() {
+        let slopSamples: [(String, String)] = [
+            ("Sources/Capi/Views/Assistant/MenuBarCockpitView.swift", #"HStack { compactTag("Auto 权限"); compactTag("跨引擎不断流"); compactTag("本地记忆") }"#),
+            ("Sources/Capi/Views/Assistant/MenuBarCockpitView.swift", #"compactTag("\(config.permissionModeLabel) · 换引擎不断流")"#),
+            ("Sources/Capi/Views/Launcher/LauncherSearchWellView.swift", #"let bar = frontmostContextBar"#),
+            ("Sources/Capi/Views/Launcher/LauncherSearchWellView.swift", #"Text("点击附带当前窗口")"#),
+            ("Sources/Capi/Views/Launcher/LauncherSearchWellView.swift", #"Text("随查随到")"#),
+            ("Sources/Capi/Views/Notch/NotchIslandView.swift", #"Text("感知正常 · 待办 2")"#)
+        ]
+        for (path, code) in slopSamples {
+            let failures = UIUXPhilosophyGateTests.validateSlopAndMouseGestures(
+                viewAndStateSources: [(path, code)],
+                interactiveViews: []
+            )
+            XCTAssertFalse(failures.isEmpty, "Expected AI-slop/nag rejection for: \(code)")
+        }
+    }
+
+    // MARK: - 4. Pre-PR#4 Mouse-Only Buttons, `<` Back Chevrons & Stage Buttons
+
+    func testBacktest04_MouseOnlyButtonsBackChevronAndStageButtonsFromTodayRejected() {
+        var btns = 0
+        var binds = 0
+
+        // Error 4a: Pre-PR#4 clickable `<` back button in LauncherSearchWellView
+        let backChevronCode = """
+        struct LauncherSearchWellView {
+            var body: some View {
+                Button { model.back() } label: { Image(systemName: "chevron.left") }
+                    .capiKeyboardBinding("Esc")
+            }
+        }
+        """
+        let chevronFail = UIUXPhilosophyGateTests.validateZeroMouseOnlySurface(
+            relPath: "Sources/Capi/Views/Launcher/LauncherSearchWellView.swift",
+            rawSource: backChevronCode,
+            buttonsAudited: &btns,
+            bindingsChecked: &binds
+        )
+        XCTAssertTrue(chevronFail.contains { $0.contains("chevron.left") }, "Expected chevron.left back button rejection, got \(chevronFail)")
+
+        // Error 4b: Pre-PR#4 standalone Button inside LauncherStageDetailViews.swift
+        let stageBtnCode = """
+        struct LauncherStageDetailViews {
+            var body: some View {
+                Button("停止任务") { stop() }
+                    .capiKeyboardBinding("⌘.")
+            }
+        }
+        """
+        let stageFail = UIUXPhilosophyGateTests.validateZeroMouseOnlySurface(
+            relPath: "Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift",
+            rawSource: stageBtnCode,
+            buttonsAudited: &btns,
+            bindingsChecked: &binds
+        )
+        XCTAssertTrue(stageFail.contains { $0.contains("0 standalone Buttons") }, "Expected stage Button rejection, got \(stageFail)")
+
+        // Error 4c: Standalone Button missing .capiKeyboardBinding + hover-gated Button + "点击" copy
+        let mouseOnlyCode = """
+        struct RootLauncherView {
+            var body: some View {
+                VStack {
+                    Button("Mouse Only") { run() }
+                    if isHovered { Button("Hover Only") { run() }.capiKeyboardBinding("↵") }
+                    Text("请点击确认")
+                }
+            }
+        }
+        """
+        let mouseFail = UIUXPhilosophyGateTests.validateZeroMouseOnlySurface(
+            relPath: "Sources/Capi/Views/RootLauncherView.swift",
+            rawSource: mouseOnlyCode,
+            buttonsAudited: &btns,
+            bindingsChecked: &binds
+        )
+        XCTAssertTrue(mouseFail.contains { $0.contains(".capiKeyboardBinding") }, "Expected missing keyboard binding rejection, got \(mouseFail)")
+        XCTAssertTrue(mouseFail.contains { $0.contains("Hover-gated") }, "Expected hover-gated Button rejection, got \(mouseFail)")
+        XCTAssertTrue(mouseFail.contains { $0.contains("点击") }, "Expected '点击' copy rejection, got \(mouseFail)")
+
+        // Error 4d: .onTapGesture & ContextualAction with empty shortcut
+        let tapFail = UIUXPhilosophyGateTests.validateSlopAndMouseGestures(
+            viewAndStateSources: [],
+            interactiveViews: [("RootLauncherView.swift", "Text(\"Row\").onTapGesture { open() }")]
+        )
+        XCTAssertFalse(tapFail.isEmpty, "Expected .onTapGesture rejection")
+
+        let emptyShortcutModel = """
+        func handlePanelKeyCommand() {}
+        func acts() {
+            let ids = ["toggleRoute","cycleEngine","cycleModel","cycleEffort","stopWorker","approvePending","ignorePending","guardrailPending","saveRecallMemory","markRead","openPrivacy"]
+            let a = ContextualAction(id: "x", title: "Do", symbolName: "star", shortcut: "") {}
+        }
+        """
+        let ctxFail = UIUXPhilosophyGateTests.validateAppModelContextualShortcuts(emptyShortcutModel)
+        XCTAssertTrue(ctxFail.contains { $0.contains("empty literal shortcut") }, "Expected empty ⌘K shortcut rejection, got \(ctxFail)")
+    }
+
+    // MARK: - 5. Outer Black Rim, Box-in-Box, Segmented Blue Chrome & Glass-on-Glass
+
+    func testBacktest05_OuterBlackRimBoxInBoxSegmentedAndGlassOnGlassRejected() throws {
+        let rimFail = UIUXPhilosophyGateTests.validateWindowShadowContract("final class LauncherPanel { func setup() { self.hasShadow = true } }")
+        XCTAssertEqual(rimFail.count, 2, "Expected missing hasShadow=false and explicit hasShadow=true rejection, got \(rimFail)")
+
+        let singleSheetFail = UIUXPhilosophyGateTests.validateSingleSheetGlassControls(
+            searchWellSource: "let a = wellBackgroundShape; let b = Picker() {}.pickerStyle(.segmented); let c = Menu() {}.menuStyle(.borderlessButton)",
+            floatingPanels: [("RootLauncherView.swift", "Picker() {}.pickerStyle(.segmented)")]
+        )
+        XCTAssertTrue(singleSheetFail.contains { $0.contains("nested well box") }, "Got \(singleSheetFail)")
+        XCTAssertTrue(singleSheetFail.contains { $0.contains(".pickerStyle(.segmented)") || $0.contains("segmented") }, "Got \(singleSheetFail)")
+        XCTAssertTrue(singleSheetFail.contains { $0.contains(".borderlessButton") }, "Got \(singleSheetFail)")
+
+        let layerFail = try LiquidGlassComplianceTests.validateLayerIsolation(
+            sources: [
+                ("Sources/Capi/Views/RootLauncherView.swift", "Text(\"hi\").glassEffect(.clear, in: Capsule())"),
+                ("Sources/Capi/Views/ClipboardHistoryView.swift", "let x = NSGlassEffectView()")
+            ],
+            floatingPanels: [("Sources/Capi/Views/RootLauncherView.swift", "Button(\"x\") {}.buttonStyle(.glass)")],
+            themeSource: "#if compiler(>=6.2)\nif #available(macOS 26.0, *) {\n  content.glassEffect(.regular).tint(.blue)\n} else {\n  fallbackVibrancyBody()\n  opaqueBody()\n}\n",
+            bannerSource: "#if compiler(>=6.2)\nif #available(macOS 26.0, *) {}\n"
+        )
+        XCTAssertTrue(layerFail.contains { $0.contains("G-11") }, "Expected nested .glassEffect rejection, got \(layerFail)")
+        XCTAssertTrue(layerFail.contains { $0.contains("Glass.clear") }, "Expected Glass.clear rejection, got \(layerFail)")
+        XCTAssertTrue(layerFail.contains { $0.contains("NSGlassEffectView") }, "Expected NSGlassEffectView rejection, got \(layerFail)")
+        XCTAssertTrue(layerFail.contains { $0.contains(".buttonStyle(.glass*)") }, "Expected .buttonStyle(.glass) rejection, got \(layerFail)")
+        XCTAssertTrue(layerFail.contains { $0.contains(".tint") }, "Expected T1 .tint rejection, got \(layerFail)")
+
+        let radiiFail = try LiquidGlassComplianceTests.validateFloatingCornerRadii(
+            floatingPanels: [("Sources/Capi/Views/RootLauncherView.swift", "RoundedRectangle(cornerRadius: 12)")]
+        )
+        XCTAssertFalse(radiiFail.isEmpty, "Expected hardcoded cornerRadius: 12 rejection")
+    }
+
+    // MARK: - 6. Frame Jitter, Raw Animations, Weight Toggle, Scroll Lag & Fuzzy Typo "ww"
+
+    func testBacktest06_MotionJitterRawSpringWeightToggleScrollAndFuzzyTypoRejected() throws {
+        let motionFail = UIUXPhilosophyGateTests.validateZeroJitterMotion(
+            panelSource: "panel.animator().setFrame(rect, display: true)",
+            modelSource: "func notifyDesiredPanelHeight() { Task.yield() }\nprivate func flushDesiredPanelSize() {}",
+            launcherViewSource: #"List().animation(.default, value: itemIDs).matchedGeometryEffect(id: "launcherSel", in: ns)"#
+        )
+        XCTAssertTrue(motionFail.contains { $0.contains("animator().setFrame") }, "Got \(motionFail)")
+        XCTAssertTrue(motionFail.contains { $0.contains("canonicalLauncherIdleHeight") }, "Got \(motionFail)")
+        XCTAssertTrue(motionFail.contains { $0.contains("notifyDesiredPanelHeight()") }, "Got \(motionFail)")
+        XCTAssertTrue(motionFail.contains { $0.contains("keystroke filtering must not animate row diffs") }, "Got \(motionFail)")
+        XCTAssertTrue(motionFail.contains { $0.contains("Row highlight must update instantaneously") }, "Got \(motionFail)")
+
+        let rawAnimFail = UIUXPhilosophyGateTests.validateRawAnimations(
+            viewFiles: [("Sources/Capi/Views/RootLauncherView.swift", "withAnimation(.spring(response: 0.3)) {}")]
+        )
+        XCTAssertFalse(rawAnimFail.isEmpty, "Expected raw .spring( rejection")
+
+        let pillFail = try LiquidGlassComplianceTests.validateSegmentedAndSlidingPills(
+            allSources: [("Sources/Capi/Views/RootLauncherView.swift", "Text(\"Row\").matchedGeometryEffect(id: \"x\", in: ns)")],
+            viewSources: [("Sources/Capi/Views/RootLauncherView.swift", "Font.system(size: 13, weight: isSelected ? .semibold : .regular)")],
+            floatingPanels: [],
+            launcherViewSource: "Text(\"Row\").matchedGeometryEffect(id: \"x\", in: ns)",
+            clipboardViewSource: ""
+        )
+        XCTAssertTrue(pillFail.contains { $0.contains("weight jitter") }, "Got \(pillFail)")
+        XCTAssertTrue(pillFail.contains { $0.contains("matchedGeometryEffect") }, "Got \(pillFail)")
+
+        let scrollFail = UIUXPhilosophyGateTests.validateScrollPerformance(
+            launcherViewSource: "VStack { let d = appShortcutDigit(for: item); @State private var scrollHoverSuppressedUntil = 0 }",
+            clipboardViewSource: "VStack {}.animation(.default, value: entryIDs).animation(.default, value: hoveredClipboardID)",
+            iconCacheSource: "final class AppIconCache {}"
+        )
+        XCTAssertTrue(scrollFail.contains { $0.contains("LazyVStack") }, "Got \(scrollFail)")
+        XCTAssertTrue(scrollFail.contains { $0.contains("appShortcutDigit") }, "Got \(scrollFail)")
+        XCTAssertTrue(scrollFail.contains { $0.contains("NSBitmapImageRep") }, "Got \(scrollFail)")
+
+        // Backtest today's Stage-3 smoke-test failure: "ww" MUST NOT fuzzy-match "Window Management" built-in item
+        let naiveFuzzy = SearchMatcher.match(
+            query: "ww",
+            displayName: BuiltInCommand.windowManagement.displayName,
+            alternateNames: BuiltInCommand.windowManagement.alternateNames,
+            allowFuzzy: true
+        )
+        XCTAssertNotNil(naiveFuzzy, "Sanity proof: naive allowFuzzy=true used to falsely match 'ww' against Window Management")
+
+        for typo in ["ww", "1", "123", "sss", "wjw"] {
+            let ranked = SearchMatcher.rank(items: LauncherItem.builtInItems, query: typo)
+            XCTAssertTrue(ranked.isEmpty, "Built-in items must NOT fuzzy-false-match short typo '\(typo)' (matched: \(ranked.map(\.item.displayName)))")
+        }
+    }
+
+    // MARK: - 7. Hand-Drawn Canvas/Path Icons & Invalid SF Symbols
+
+    func testBacktest07_HandDrawnCanvasPathIconsAndInvalidSFSymbolRejected() throws {
+        let iconFail = try LiquidGlassComplianceTests.validateOfficialIcons(
+            viewSources: [("Sources/Capi/Views/RootLauncherView.swift", "Path { p in p.move(to: .zero) }")],
+            symbolEntries: [("nonexistent.fake.symbol.2099", "RootLauncherView.swift:42")],
+            clipboardSource: "struct ClipboardHistoryView { var body: some View { Image(systemName: \"doc\") } }"
+        )
+        XCTAssertTrue(iconFail.contains { $0.contains("Canvas/Path") }, "Got \(iconFail)")
+        XCTAssertTrue(iconFail.contains { $0.contains("nonexistent.fake.symbol.2099") }, "Got \(iconFail)")
+        XCTAssertTrue(iconFail.contains { $0.contains("iconForFile(") }, "Got \(iconFail)")
+    }
+
+    // MARK: - 8. PR#5 Ad-Hoc TCC Loop, Missing Menu Shortcuts & Green Warning Toast
+
+    func testBacktest08_AdHocTCCLoopMissingMenuBarShortcutsAndGreenWarningToastRejected() throws {
+        let tccFail = UIUXPhilosophyGateTests.validateTCCAndMenuBarShortcuts(
+            pasteServiceSource: "enum PasteService { static func req() { _ = AXIsProcessTrusted() } }",
+            buildScript: "codesign --force --deep --sign - Kooro.app",
+            appModelSource: "final class CapiAppModel {}",
+            panelRootViewSource: #"struct CapiPanelRootView { Image(systemName: "checkmark.circle.fill") }"#,
+            appDelegateSource: "final class AppDelegate { func showMenu() {} }"
+        )
+        XCTAssertTrue(tccFail.contains { $0.contains("tccutil") }, "Got \(tccFail)")
+        XCTAssertTrue(tccFail.contains { $0.contains("OLD_CDHASH") }, "Got \(tccFail)")
+        XCTAssertTrue(tccFail.contains { $0.contains("com.apple.accessibility.api") }, "Got \(tccFail)")
+        XCTAssertTrue(tccFail.contains { $0.contains("exclamationmark.triangle.fill") }, "Got \(tccFail)")
+        XCTAssertTrue(tccFail.contains { $0.contains("buildStatusBarContextMenu") }, "Got \(tccFail)")
+
+        // Verify legacy empty windowSnapHotkeys migration preserves all 15 classic shortcuts instead of silently disabling them
+        let legacyJSON = Data(#"{"themeMode":"system","materialStyle":"liquidGlass","windowSnapHotkeys":{}}"#.utf8)
+        let decoded = try JSONDecoder().decode(CapiPreferences.self, from: legacyJSON)
+        XCTAssertEqual(decoded.windowSnapHotkeys.count, 15)
+        XCTAssertEqual(decoded.windowSnapHotkeys[WindowSnapAction.leftHalf.rawValue]?.compactLabel, "⌃⌥←")
+    }
+
+    // MARK: - 9. Today's Hand-Rolled #050608 Dynamic Island Drawer Rejected by G-15 & G-16
+
+    func testBacktest09_HandRolledNotchDrawerDynamicIslandViolationsFromTodayRejected() async throws {
+        // Swift Notch view violation: multi-row ScrollView + 3 Buttons + missing compact regions
+        let badSwiftIsland = """
+        struct NotchIslandView: View {
+            var body: some View {
+                VStack {
+                    ScrollView { Text("Checklist") }
+                    Button("1") {}
+                    Button("2") {}
+                    Button("3") {}
+                }
+                .background(Color(hex: 0x050608))
+            }
+        }
+        """
+        let swiftFail = try LiquidGlassComplianceTests.validateDynamicIslandSwift(
+            islandFiles: [("Sources/Capi/Views/Notch/NotchIslandView.swift", badSwiftIsland)]
+        )
+        XCTAssertTrue(swiftFail.contains { $0.contains("#000000") }, "Got \(swiftFail)")
+        XCTAssertTrue(swiftFail.contains { $0.contains("compactLeading") }, "Got \(swiftFail)")
+        XCTAssertTrue(swiftFail.contains { $0.contains("ScrollView") }, "Got \(swiftFail)")
+        XCTAssertTrue(swiftFail.contains { $0.contains("at most 2") }, "Got \(swiftFail)")
+
+        // Today's exact broken HTML notch-drawer pattern (#050608 + border + nd-check checklist + "感知正常")
+        let badNotchHTML = """
+        <style>.notch-island { background: #050608; border: 1px solid rgba(255,255,255,0.2); }</style>
+        <div class="notch-island"><div class="notch-drawer"><input type="checkbox" class="nd-check"><span>感知正常</span></div></div>
+        """
+        let g15Fail = try LiquidGlassComplianceTests.validateDynamicIslandHTML(name: "personal-agent-interactive-flows.html", html: badNotchHTML)
+        XCTAssertTrue(g15Fail.contains { $0.contains("#050608") }, "Got \(g15Fail)")
+        XCTAssertTrue(g15Fail.contains { $0.contains("0pt outer border") }, "Got \(g15Fail)")
+        XCTAssertTrue(g15Fail.contains { $0.contains("nd-check") }, "Got \(g15Fail)")
+        XCTAssertTrue(g15Fail.contains { $0.contains("di-ear") }, "Got \(g15Fail)")
+        XCTAssertTrue(g15Fail.contains { $0.contains("⌘⌘") }, "Got \(g15Fail)")
+
+        let g16Fail = try await PrototypeFidelityValidator.validate(
+            html: badNotchHTML,
+            baseURL: URL(fileURLWithPath: NSTemporaryDirectory()),
+            contextName: "personal-agent-interactive-flows.html"
+        )
+        XCTAssertTrue(g16Fail.contains { $0.contains("#050608") }, "Expected WKWebView Gate G-16 to reject non-notch filename island drawer, got \(g16Fail)")
+    }
+
+    // MARK: - 10. Today's 3 Broken HTML Prototypes & Opt-Out Bypass Rejected in Live WKWebView
+
+    @MainActor
+    func testBacktest10_TodayThreeBrokenHTMLPrototypesAndOptOutBypassRejectedInWKWebView() async throws {
+        // Reproduction 1: personal-agent-interactive-flows.html (no data-kooro-prototype, 486px, 18px, ⌥Space, .kb-deck, #050608)
+        let proto1 = """
+        <!doctype html><html><head><style>
+        .launcher { width: 486px; border-radius: 18px; }
+        .notch-island { background: #050608; border: 1px solid rgba(255,255,255,0.2); }
+        </style></head><body>
+        <div class="launcher"><input placeholder="随查随到 · ⌥Space"></div>
+        <div class="notch-island"><div class="notch-drawer"><div class="nd-check">100% 本地</div></div></div>
+        <div class="kb-deck">Fake Key Deck</div>
+        </body></html>
+        """
+        let fail1 = try await PrototypeFidelityValidator.validate(
+            html: proto1,
+            baseURL: URL(fileURLWithPath: NSTemporaryDirectory()),
+            contextName: "personal-agent-interactive-flows.html"
+        )
+        XCTAssertFalse(fail1.isEmpty)
+        XCTAssertTrue(fail1.contains { $0.contains("data-kooro-prototype") })
+        XCTAssertTrue(fail1.contains { $0.contains("⌥Space") })
+        XCTAssertTrue(fail1.contains { $0.contains(".kb-deck") })
+
+        // Reproduction 2: official-icons-and-window-anim.html (lacks Keystroke-Pro & 4-phase lifecycle)
+        let proto2 = """
+        <!doctype html><html><body>
+        <div class="window-anim-demo">Window Animation Demo without __KOORO_FLOW__ or keystrokes</div>
+        </body></html>
+        """
+        let fail2 = try await PrototypeFidelityValidator.validate(
+            html: proto2,
+            baseURL: URL(fileURLWithPath: NSTemporaryDirectory()),
+            contextName: "official-icons-and-window-anim.html"
+        )
+        XCTAssertTrue(fail2.contains { $0.contains("560px") })
+        XCTAssertTrue(fail2.contains { $0.contains("__KOORO_FLOW__") })
+
+        // Reproduction 3: standard-keystroke-window-demo.html (lacks 1:1 Kooro Launcher 560px / 22px / CapiCore tokens)
+        let proto3 = """
+        <!doctype html><html><body>
+        <div class="keystroke-pill">⌘</div>
+        <script>
+          window.__KOORO_FLOW__ = { getSpec: () => ({ scenarios: [] }), seek: () => {} };
+        </script>
+        </body></html>
+        """
+        let fail3 = try await PrototypeFidelityValidator.validate(
+            html: proto3,
+            baseURL: URL(fileURLWithPath: NSTemporaryDirectory()),
+            contextName: "standard-keystroke-window-demo.html"
+        )
+        XCTAssertTrue(fail3.contains { $0.contains("560px") })
+        XCTAssertTrue(fail3.contains { $0.contains(">= 4 interactive flow scenarios") })
+
+        // Also validate the real archived local HTML artifacts from today when `.private/archive-pre-g16` is present locally
+        let root = try Self.repoRootURL()
+        let archiveDir = root.appendingPathComponent(".private/archive-pre-g16", isDirectory: true)
+        for archivedName in [
+            "personal-agent-interactive-flows.html",
+            "official-icons-and-window-anim.html",
+            "standard-keystroke-window-demo.html"
+        ] {
+            let fileURL = archiveDir.appendingPathComponent(archivedName)
+            guard FileManager.default.fileExists(atPath: fileURL.path) else { continue }
+            let rawHTML = try String(contentsOf: fileURL, encoding: .utf8)
+            let realFailures = try await PrototypeFidelityValidator.validate(
+                html: rawHTML,
+                baseURL: archiveDir,
+                contextName: archivedName
+            )
+            XCTAssertFalse(
+                realFailures.isEmpty,
+                "Historical broken prototype \(archivedName) MUST be rejected by Gate G-16"
+            )
+        }
+    }
+
+    // MARK: - 11. Real-Time Agent Guard Hook Interception Self-Test
+
+    func testBacktest11_RealTimeAgentGuardHookBlocksActionsEditsAndForcesStopCorrection() throws {
+        let root = try Self.repoRootURL()
+        let scriptURL = root.appendingPathComponent("scripts/agent_guard.py")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: scriptURL.path), "scripts/agent_guard.py must exist")
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["python3", scriptURL.path, "--self-test"]
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
+        try process.run()
+        process.waitUntilExit()
+
+        let stdout = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let stderr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        XCTAssertEqual(process.terminationStatus, 0, "agent_guard.py --self-test failed: stdout=\(stdout)\nstderr=\(stderr)")
+        XCTAssertTrue(stdout.contains("AGENT_GUARD_SELFTEST_OK"), "Expected AGENT_GUARD_SELFTEST_OK, got \(stdout)")
+    }
+
+    // MARK: - Clean Baseline HTML Fixture Helper
+
+    private static func minimalValidPrototypeHTML() -> String {
+        """
+        <!doctype html>
+        <html lang="zh-CN" data-kooro-prototype="v1">
+        <head><meta charset="utf-8"><style>
+          :root {
+            --capi-launcher-width: 560px;
+            --capi-launcher-idle-height: 368px;
+            --capi-radius-shell: 22px;
+            --capi-radius-inner: 14px;
+            --capi-radius-icon-tile: 6px;
+            --capi-radius-keycap: 5px;
+            --capi-search-font-size: 15.5px;
+            --capi-panel-opaque: #252927;
+            --capi-ink: #F5F7F6;
+          }
+          .kooro-launcher {
+            width: var(--capi-launcher-width);
+            border-radius: var(--capi-radius-shell);
+            background: var(--capi-panel-opaque);
+            color: var(--capi-ink);
+          }
+          .kooro-search-input { font-size: var(--capi-search-font-size); }
+          .kooro-fast-card { border-radius: var(--capi-radius-inner); }
+          #keystrokeProOverlay { opacity: 0; }
+        </style></head>
+        <body>
+          <div class="kooro-launcher">
+            <div class="kooro-search-well">
+              <img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro">
+              <div class="kooro-search-input" id="queryEl"></div>
+              <div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div>
+              <div class="kooro-agent-row2">后台 快答 Claude Auto</div>
+            </div>
+            <div class="kooro-process-active" id="processEl" style="display:none;"></div>
+            <div class="kooro-fast-card" id="resultEl" style="display:none;"></div>
+            <div class="kooro-stage-footer">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
+          </div>
+          <div id="keystrokeProOverlay"></div>
+          <script>
+            window.__KOORO_FLOW__ = { getSpec: () => ({ scenarios: [] }), seek: () => {} };
+          </script>
+        </body></html>
+        """
+    }
+}
