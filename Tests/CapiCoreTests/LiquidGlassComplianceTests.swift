@@ -565,6 +565,116 @@ final class LiquidGlassComplianceTests: XCTestCase {
         )
     }
 
+    // MARK: - Gate G-15: Apple Live Activities / Dynamic Island HIG Compliance
+
+    func testGateG15_DynamicIslandAndLiveActivitiesHIGCompliance() throws {
+        let root = try Self.repoRootURL()
+        let standardSource = try Self.readSource("Sources/Capi/Theme/LIQUID_GLASS_HIG_STANDARD.md")
+        for token in [
+            "HIG-LA",
+            "API-DI",
+            "compactLeading",
+            "compactTrailing",
+            "DynamicIslandExpandedRegion",
+            "#000000",
+            "G-15"
+        ] {
+            XCTAssertTrue(
+                standardSource.contains(token),
+                "LIQUID_GLASS_HIG_STANDARD.md must document Apple Live Activities / Dynamic Island spec token '\(token)'"
+            )
+        }
+
+        // 1. Enforce HIG-LA / API-DI rules on any Swift Dynamic Island / Notch view files under Sources/Capi/Views
+        let allViewFiles = try Self.swiftFiles(under: "Sources/Capi/Views")
+        let islandSwiftFiles = allViewFiles.filter { url in
+            let lower = url.lastPathComponent.lowercased()
+            return lower.contains("notch") || lower.contains("island") || lower.contains("liveactivity")
+        }
+        for url in islandSwiftFiles {
+            let relPath = Self.relativePath(url, root: root)
+            let stripped = Self.stripSwiftCommentsPreservingLines(try String(contentsOf: url, encoding: .utf8))
+            XCTAssertTrue(
+                stripped.contains("0x000000") || stripped.contains("Color.black") || stripped.contains(".black"),
+                "G-15 violation in \(relPath): Dynamic Island must fuse using pure #000000 black"
+            )
+            XCTAssertTrue(
+                stripped.contains("compactLeading") && stripped.contains("compactTrailing"),
+                "G-15 violation in \(relPath): Dynamic Island must structure compactLeading + compactTrailing regions"
+            )
+            XCTAssertTrue(
+                stripped.contains("expanded") || stripped.contains("DynamicIslandExpandedRegion"),
+                "G-15 violation in \(relPath): Dynamic Island must define Apple expanded regions (.leading, .trailing, .center, .bottom)"
+            )
+            for forbidden in ["ScrollView", "LazyVStack", "List(", "List {", "TextField", "Divider()", "Toggle("] {
+                XCTAssertFalse(
+                    stripped.contains(forbidden),
+                    "G-15 HIG-LA violation in \(relPath): '\(forbidden)' is forbidden inside Dynamic Island (don't scroll / no multi-row checklists)"
+                )
+            }
+            let buttonMatches = try Self.allMatches(pattern: #"\bButton\s*[\(\{]"#, in: stripped)
+            XCTAssertLessThanOrEqual(
+                buttonMatches.count,
+                2,
+                "G-15 HIG-LA violation in \(relPath): Dynamic Island expanded bottom supports at most 2 concentric capsule action buttons"
+            )
+        }
+
+        // 2. Enforce Gate G-15 on .private/*island*.html and .private/*notch*.html prototypes when present
+        let privateDir = root.appendingPathComponent(".private", isDirectory: true)
+        if FileManager.default.fileExists(atPath: privateDir.path),
+           let items = try? FileManager.default.contentsOfDirectory(at: privateDir, includingPropertiesForKeys: nil)
+        {
+            let islandPrototypes = items.filter { url in
+                let lower = url.lastPathComponent.lowercased()
+                return url.pathExtension == "html" && (lower.contains("island") || lower.contains("notch"))
+            }
+            for htmlURL in islandPrototypes {
+                let html = try String(contentsOf: htmlURL, encoding: .utf8)
+                let name = htmlURL.lastPathComponent
+                XCTAssertFalse(
+                    html.contains("#050608"),
+                    "G-15 violation in \(name): off-black #050608 forbidden; Dynamic Island must fuse with pure #000000 hardware black"
+                )
+                XCTAssertTrue(
+                    html.contains("#000000"),
+                    "G-15 violation in \(name): Dynamic Island surface must specify pure #000000"
+                )
+                let islandCSSMatches = try Self.allMatches(
+                    pattern: #"\.(?:notch-island|dynamic-island)(?:\.expanded)?\s*\{([^\}]*)\}"#,
+                    in: html
+                )
+                for block in islandCSSMatches {
+                    let css = block.groups.first ?? ""
+                    XCTAssertFalse(
+                        css.contains("border: 1px") || css.contains("border:1px") || css.contains("border-color:"),
+                        "G-15 violation in \(name): Dynamic Island shell must have 0pt outer border (found stroke in .notch-island/.dynamic-island CSS)"
+                    )
+                }
+                for forbidden in ["nd-check", "nd-row", "type=\"checkbox\"", "notch-drawer"] {
+                    XCTAssertFalse(
+                        html.contains(forbidden),
+                        "G-15 HIG-LA violation in \(name): multi-row checklist / drawer pattern '\(forbidden)' is forbidden in Dynamic Island"
+                    )
+                }
+                for requiredToken in [
+                    "di-ear",
+                    "di-compact-leading",
+                    "di-compact-trailing",
+                    "di-expanded-leading",
+                    "di-expanded-trailing",
+                    "di-expanded-center",
+                    "di-expanded-bottom"
+                ] {
+                    XCTAssertTrue(
+                        html.contains(requiredToken),
+                        "G-15 HIG-LA / API-DI violation in \(name): missing required Apple Dynamic Island region '\(requiredToken)'"
+                    )
+                }
+            }
+        }
+    }
+
     // MARK: - Source Compliance Helpers
 
     private static func repoRootURL(filePath: String = #filePath) throws -> URL {
