@@ -70,6 +70,15 @@ final class UIUXPhilosophyGateTests: XCTestCase {
         XCTAssertTrue(buildScript.contains("Kooro.app"), "build_kooro.sh must package Kooro.app")
         XCTAssertTrue(buildScript.contains("com.kooro.app"), "build_kooro.sh must use bundle ID com.kooro.app")
 
+        // Lock ⌘⌘ (Double Command) as Kooro's canonical core Launcher entry in docs & standards
+        let agentsDoc = try readSource("AGENTS.md")
+        let higDoc = try readSource("Sources/Capi/Theme/LIQUID_GLASS_HIG_STANDARD.md")
+        for doc in [agentsDoc, higDoc] {
+            XCTAssertTrue(doc.contains("⌘⌘"), "Canonical core Launcher trigger ⌘⌘ must be locked in AGENTS.md / LIQUID_GLASS_HIG_STANDARD.md")
+            XCTAssertFalse(doc.contains("⌥Space Spotlight"), "Forbidden launcher trigger ⌥Space Spotlight found; core entry is ⌘⌘")
+            XCTAssertFalse(doc.contains("⌥Space 启动器"), "Forbidden launcher trigger ⌥Space 启动器 found; core entry is ⌘⌘")
+        }
+
         for fileURL in try swiftFiles(under: "Sources") {
             let content = try String(contentsOf: fileURL, encoding: .utf8)
             XCTAssertFalse(
