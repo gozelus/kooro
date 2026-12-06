@@ -521,6 +521,29 @@ final class UIUXPhilosophyGateTests: XCTestCase {
             1,
             "Apple HIG allows at most ONE prominent accent control on LauncherSearchWellView"
         )
+
+        var floatingPanels = try [
+            "Sources/Capi/Views/RootLauncherView.swift",
+            "Sources/Capi/Views/CapiPanelRootView.swift",
+            "Sources/Capi/Views/ClipboardHistoryView.swift",
+            "Sources/Capi/Views/ActionsPopoverView.swift",
+            "Sources/Capi/Views/ExpandingComposerField.swift",
+            "Sources/Capi/Views/Assistant/MenuBarCockpitView.swift",
+            "Sources/Capi/Views/Notification/CapiNotificationBanner.swift"
+        ].map { try Self.repoRootURL().appendingPathComponent($0) }
+        floatingPanels.append(contentsOf: try swiftFiles(under: "Sources/Capi/Views/Launcher"))
+
+        for panelURL in floatingPanels {
+            let content = Self.stripSwiftCommentsPreservingLines(try String(contentsOf: panelURL, encoding: .utf8))
+            XCTAssertFalse(
+                content.contains(".pickerStyle(.segmented)"),
+                "Floating glass panel \(panelURL.lastPathComponent) must use native L2 sliding capsule pills instead of .pickerStyle(.segmented)"
+            )
+            XCTAssertFalse(
+                content.contains(".menuStyle(.borderlessButton)"),
+                "Floating glass panel \(panelURL.lastPathComponent) must not use .menuStyle(.borderlessButton)"
+            )
+        }
     }
 
     // MARK: - Gate U-5: Spotlight Zero-Jitter Top-Pinned Motion

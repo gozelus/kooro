@@ -263,8 +263,10 @@ struct ClipboardHistoryView: View {
         let capsule = Capsule(style: .continuous)
             .fill(activeFill)
             .overlay {
-                Capsule(style: .continuous)
-                    .strokeBorder(activeBorder, lineWidth: 1)
+                if increaseContrast {
+                    Capsule(style: .continuous)
+                        .strokeBorder(activeBorder, lineWidth: 1)
+                }
             }
 
         if !reduceMotion && !model.isSnapshotMode {

@@ -38,7 +38,7 @@ else
     -target arm64-apple-macosx14.0 -sdk "$SDK_PATH" \
     -F "$PLAT_FW" -I "$USR_LIB" -L "$USR_LIB" \
     -I /tmp/kooro-test -L /tmp/kooro-test -lCapiCore \
-    -framework XCTest -Xlinker -bundle -Xlinker -rpath -Xlinker "$PLAT_FW" \
+    -framework AppKit -framework XCTest -Xlinker -bundle -Xlinker -rpath -Xlinker "$PLAT_FW" \
     -lsqlite3 \
     -o /tmp/kooro-test/CapiCoreTests.xctest/Contents/MacOS/CapiCoreTests \
     "${TEST_SOURCES[@]}"
