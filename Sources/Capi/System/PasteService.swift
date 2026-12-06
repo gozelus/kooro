@@ -7,16 +7,69 @@ import Foundation
 /// into the previously active application when Accessibility permission is granted.
 @MainActor
 enum PasteService {
+    private static var didPurgeStaleAccessibilityEntryThisLaunch = false
+
+    static var isRunningUnderAutomatedTest: Bool {
+        let env = ProcessInfo.processInfo.environment
+        if env["XCTestConfigurationFilePath"] != nil {
+            return true
+        }
+        let args = Set(CommandLine.arguments)
+        return !args.isDisjoint(with: [
+            "--smoke-test",
+            "--verify-uiux-gates",
+            "--render-snapshots",
+            "--verify-live-panel",
+            "--test-live-panel"
+        ])
+    }
+
     static var isAccessibilityTrusted: Bool {
         AXIsProcessTrusted()
     }
 
-    /// Prompts macOS to display the Accessibility permission dialog for Capi.
+    /// Runs `tccutil reset Accessibility <bundleID>` on live interactive sessions to clear stale ad-hoc CDHash ghost toggles.
+    static func runTCCReset(bundleIdentifier: String) {
+        guard !isRunningUnderAutomatedTest, !bundleIdentifier.isEmpty else { return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", "Accessibility", bundleIdentifier]
+        process.standardOutput = Pipe()
+        process.standardError = Pipe()
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            // Non-fatal if tccutil is unavailable.
+        }
+    }
+
+    /// Prompts macOS to display the Accessibility permission dialog for Kooro.
+    /// When untrusted, clears stale ad-hoc CDHash ghost entries at most once per process launch before prompting.
     @discardableResult
-    static func requestAccessibilityPermission() -> Bool {
+    static func requestAccessibilityPermission(cleaningStaleEntryOnce: Bool = true) -> Bool {
+        if AXIsProcessTrusted() {
+            return true
+        }
+        if cleaningStaleEntryOnce && !didPurgeStaleAccessibilityEntryThisLaunch {
+            didPurgeStaleAccessibilityEntryThisLaunch = true
+            runTCCReset(bundleIdentifier: "com.capi.app")
+            runTCCReset(bundleIdentifier: "com.kooro.app")
+        }
         let key = "AXTrustedCheckOptionPrompt" as CFString
         let options = [key: true] as CFDictionary
         return AXIsProcessTrustedWithOptions(options)
+    }
+
+    /// Explicitly purges stale TCC entries, re-prompts macOS, and opens Privacy -> Accessibility.
+    static func repairAndRequestAccessibilityPermission() {
+        didPurgeStaleAccessibilityEntryThisLaunch = true
+        runTCCReset(bundleIdentifier: "com.capi.app")
+        runTCCReset(bundleIdentifier: "com.kooro.app")
+        let key = "AXTrustedCheckOptionPrompt" as CFString
+        let options = [key: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+        openAccessibilitySettings()
     }
 
     static func openAccessibilitySettings() {

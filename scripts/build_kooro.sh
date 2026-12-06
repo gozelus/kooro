@@ -388,10 +388,21 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-echo "==> Signing $STAGE_APP (ad-hoc)..."
-xattr -cr "$STAGE_APP" 2>/dev/null || true
-codesign --force --deep --sign - "$STAGE_APP"
+SIGN_IDENTITY="${KOORO_CODESIGN_IDENTITY:-}"
+if [[ -z "$SIGN_IDENTITY" ]]; then
+  SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}' || true)"
+fi
+if [[ -n "$SIGN_IDENTITY" ]]; then
+  echo "==> Signing $STAGE_APP with identity: $SIGN_IDENTITY..."
+  xattr -cr "$STAGE_APP" 2>/dev/null || true
+  codesign --force --deep --options runtime --sign "$SIGN_IDENTITY" "$STAGE_APP"
+else
+  echo "==> Signing $STAGE_APP (ad-hoc)..."
+  xattr -cr "$STAGE_APP" 2>/dev/null || true
+  codesign --force --deep --sign - "$STAGE_APP"
+fi
 codesign --verify --deep --strict "$STAGE_APP"
+NEW_CDHASH="$(codesign -dvvv "$STAGE_APP" 2>&1 | awk -F= '/^CDHash=/ {print $2; exit}' || true)"
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$CONTENTS_DIR/Info.plist")"
 STAGE_ZIP="$STAGE_DIR/Kooro-v${VERSION}-macos-arm64.zip"
@@ -400,7 +411,14 @@ echo "==> Archiving $STAGE_ZIP..."
 /usr/bin/ditto -c -k --keepParent "$STAGE_APP" "$STAGE_ZIP"
 
 # Sync staged bundle & archive into dist/ when filesystem permissions permit
-if rm -rf "$APP_BUNDLE" 2>/dev/null && cp -R "$STAGE_APP" "$APP_BUNDLE" 2>/dev/null; then
+if [[ "$INSTALL_FLAG" == "--install" ]]; then
+  # Remove duplicate dist/Kooro.app so LaunchServices & TCC resolve exclusively to /Applications/Kooro.app
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$APP_BUNDLE" 2>/dev/null || true
+  rm -rf "$APP_BUNDLE" 2>/dev/null || true
+  ZIP_PATH="$DIST_DIR/Kooro-v${VERSION}-macos-arm64.zip"
+  cp -f "$STAGE_ZIP" "$ZIP_PATH" 2>/dev/null || true
+  echo "==> Built staged bundle for /Applications install ($STAGE_ZIP)"
+elif rm -rf "$APP_BUNDLE" 2>/dev/null && cp -R "$STAGE_APP" "$APP_BUNDLE" 2>/dev/null; then
   ZIP_PATH="$DIST_DIR/Kooro-v${VERSION}-macos-arm64.zip"
   cp -f "$STAGE_ZIP" "$ZIP_PATH" 2>/dev/null || true
   echo "==> Built and verified: $APP_BUNDLE ($ZIP_PATH)"
@@ -410,13 +428,26 @@ fi
 
 if [[ "$INSTALL_FLAG" == "--install" ]]; then
   echo "==> Installing to /Applications/Kooro.app..."
+  OLD_CDHASH=""
+  if [[ -d "/Applications/Kooro.app" ]]; then
+    OLD_CDHASH="$(codesign -dvvv /Applications/Kooro.app 2>&1 | awk -F= '/^CDHash=/ {print $2; exit}' || true)"
+  fi
   pkill -x Capi 2>/dev/null || true
   pkill -x Kooro 2>/dev/null || true
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u /Applications/Capi.app 2>/dev/null || true
   rm -rf /Applications/Capi.app 2>/dev/null || true
   rm -rf /Applications/Kooro.app
   cp -R "$STAGE_APP" /Applications/Kooro.app
   touch /Applications/Kooro.app
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Kooro.app || true
+
+  # Purge stale legacy com.capi.app TCC rows, and reset invalidated ad-hoc Kooro CDHash so System Settings never shows a fake blue switch
+  /usr/bin/tccutil reset Accessibility com.capi.app 2>/dev/null || true
+  if [[ -z "$SIGN_IDENTITY" ]] && [[ -n "$NEW_CDHASH" ]] && [[ "$OLD_CDHASH" != "$NEW_CDHASH" ]]; then
+    echo "==> Ad-hoc CDHash updated ($NEW_CDHASH); resetting stale Accessibility entry for com.kooro.app..."
+    /usr/bin/tccutil reset Accessibility com.kooro.app 2>/dev/null || true
+  fi
+
   open /Applications/Kooro.app
   echo "==> Launched /Applications/Kooro.app"
 fi

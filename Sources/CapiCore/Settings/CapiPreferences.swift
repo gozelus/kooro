@@ -89,6 +89,7 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
     public var launcherHotkey: HotkeyBinding
     public var clipboardHotkey: HotkeyBinding
     public var windowSnapHotkeys: [String: HotkeyBinding]
+    public var windowSnapHotkeysCustomized: Bool
     public var themeMode: ThemeMode
     public var materialStyle: MaterialStyle
     public var uiZoomScale: Double
@@ -113,12 +114,14 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
     /// Rectangle-compatible non-conflicting `⌃⌥` global window-snapping preset.
     public static let classicWindowSnapPreset: [String: HotkeyBinding] = {
         let ctrlOpt: HotkeyModifiers = [.control, .option]
+        let ctrlOptShift: HotkeyModifiers = [.control, .option, .shift]
         return [
             WindowSnapAction.leftHalf.rawValue: .keyChord(keyCode: VirtualKeyCode.leftArrow, modifiers: ctrlOpt),
             WindowSnapAction.rightHalf.rawValue: .keyChord(keyCode: VirtualKeyCode.rightArrow, modifiers: ctrlOpt),
             WindowSnapAction.topHalf.rawValue: .keyChord(keyCode: VirtualKeyCode.upArrow, modifiers: ctrlOpt),
             WindowSnapAction.bottomHalf.rawValue: .keyChord(keyCode: VirtualKeyCode.downArrow, modifiers: ctrlOpt),
             WindowSnapAction.maximize.rawValue: .keyChord(keyCode: VirtualKeyCode.returnKey, modifiers: ctrlOpt),
+            WindowSnapAction.almostMaximize.rawValue: .keyChord(keyCode: VirtualKeyCode.a, modifiers: ctrlOpt),
             WindowSnapAction.center.rawValue: .keyChord(keyCode: VirtualKeyCode.c, modifiers: ctrlOpt),
             WindowSnapAction.restorePrevious.rawValue: .keyChord(keyCode: VirtualKeyCode.delete, modifiers: ctrlOpt),
             WindowSnapAction.leftThird.rawValue: .keyChord(keyCode: VirtualKeyCode.d, modifiers: ctrlOpt),
@@ -126,14 +129,16 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
             WindowSnapAction.rightThird.rawValue: .keyChord(keyCode: VirtualKeyCode.g, modifiers: ctrlOpt),
             WindowSnapAction.leftTwoThirds.rawValue: .keyChord(keyCode: VirtualKeyCode.e, modifiers: ctrlOpt),
             WindowSnapAction.rightTwoThirds.rawValue: .keyChord(keyCode: VirtualKeyCode.t, modifiers: ctrlOpt),
-            WindowSnapAction.nextDisplay.rawValue: .keyChord(keyCode: VirtualKeyCode.tab, modifiers: ctrlOpt)
+            WindowSnapAction.nextDisplay.rawValue: .keyChord(keyCode: VirtualKeyCode.tab, modifiers: ctrlOpt),
+            WindowSnapAction.previousDisplay.rawValue: .keyChord(keyCode: VirtualKeyCode.tab, modifiers: ctrlOptShift)
         ]
     }()
 
     public init(
         launcherHotkey: HotkeyBinding = .defaultLauncher,
         clipboardHotkey: HotkeyBinding = .defaultClipboard,
-        windowSnapHotkeys: [String: HotkeyBinding] = [:],
+        windowSnapHotkeys: [String: HotkeyBinding] = CapiPreferences.classicWindowSnapPreset,
+        windowSnapHotkeysCustomized: Bool = false,
         themeMode: ThemeMode = .system,
         materialStyle: MaterialStyle = .liquidGlass,
         autoPasteOnReturn: Bool = true,
@@ -156,6 +161,7 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
         self.launcherHotkey = launcherHotkey
         self.clipboardHotkey = clipboardHotkey
         self.windowSnapHotkeys = windowSnapHotkeys.filter { !$0.value.isDisabled }
+        self.windowSnapHotkeysCustomized = windowSnapHotkeysCustomized
         self.themeMode = themeMode
         self.materialStyle = materialStyle
         self.uiZoomScale = Self.clampZoomScale(uiZoomScale)
@@ -180,6 +186,7 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
         case launcherHotkey
         case clipboardHotkey
         case windowSnapHotkeys
+        case windowSnapHotkeysCustomized
         case themeMode
         case materialStyle
         case uiZoomScale
@@ -209,9 +216,22 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
             ?? defaults.launcherHotkey
         self.clipboardHotkey = try container.decodeIfPresent(HotkeyBinding.self, forKey: .clipboardHotkey)
             ?? defaults.clipboardHotkey
-        let decodedWindowHotkeys = try container.decodeIfPresent([String: HotkeyBinding].self, forKey: .windowSnapHotkeys)
-            ?? defaults.windowSnapHotkeys
-        self.windowSnapHotkeys = decodedWindowHotkeys.filter { !$0.value.isDisabled }
+        if container.contains(.windowSnapHotkeysCustomized) {
+            let customized = try container.decode(Bool.self, forKey: .windowSnapHotkeysCustomized)
+            let decodedWindowHotkeys = try container.decodeIfPresent([String: HotkeyBinding].self, forKey: .windowSnapHotkeys) ?? [:]
+            self.windowSnapHotkeys = decodedWindowHotkeys.filter { !$0.value.isDisabled }
+            self.windowSnapHotkeysCustomized = customized
+        } else {
+            let rawHotkeys = (try container.decodeIfPresent([String: HotkeyBinding].self, forKey: .windowSnapHotkeys) ?? [:])
+                .filter { !$0.value.isDisabled }
+            if rawHotkeys.isEmpty {
+                self.windowSnapHotkeys = Self.classicWindowSnapPreset
+                self.windowSnapHotkeysCustomized = false
+            } else {
+                self.windowSnapHotkeys = rawHotkeys
+                self.windowSnapHotkeysCustomized = true
+            }
+        }
         self.themeMode = try container.decodeIfPresent(ThemeMode.self, forKey: .themeMode)
             ?? defaults.themeMode
         self.materialStyle = try container.decodeIfPresent(MaterialStyle.self, forKey: .materialStyle)
@@ -265,11 +285,24 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
 
     /// Sets or removes the global hotkey binding for a window-snapping action.
     public mutating func setWindowSnapHotkey(_ binding: HotkeyBinding, for action: WindowSnapAction) {
+        windowSnapHotkeysCustomized = true
         if binding.isDisabled {
             windowSnapHotkeys.removeValue(forKey: action.rawValue)
         } else {
             windowSnapHotkeys[action.rawValue] = binding
         }
+    }
+
+    /// Restores the out-of-the-box classic `⌃⌥` window-snapping preset.
+    public mutating func applyClassicWindowSnapPreset() {
+        windowSnapHotkeys = Self.classicWindowSnapPreset
+        windowSnapHotkeysCustomized = true
+    }
+
+    /// Explicitly clears all global window-snapping shortcuts and preserves empty choice across upgrades.
+    public mutating func clearWindowSnapHotkeys() {
+        windowSnapHotkeys = [:]
+        windowSnapHotkeysCustomized = true
     }
 
     /// Resolves the effective panel material taking macOS Reduce Transparency into account.
