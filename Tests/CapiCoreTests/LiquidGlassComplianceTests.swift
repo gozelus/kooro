@@ -671,6 +671,14 @@ final class LiquidGlassComplianceTests: XCTestCase {
                         "G-15 HIG-LA / API-DI violation in \(name): missing required Apple Dynamic Island region '\(requiredToken)'"
                     )
                 }
+                XCTAssertTrue(
+                    html.contains("⌘⌘"),
+                    "G-15 product entry violation in \(name): Launcher entry must showcase Kooro's core ⌘⌘ trigger"
+                )
+                XCTAssertFalse(
+                    html.contains("⌥Space") || html.contains("⌥ Space"),
+                    "G-15 product entry violation in \(name): ⌥Space must never replace Kooro's core ⌘⌘ Launcher entry"
+                )
             }
         }
     }

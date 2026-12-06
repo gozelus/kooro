@@ -435,7 +435,7 @@ Apple's WWDC25 Liquid Glass tab-bar and segmented-control motion (`Interactive S
   1. `compact` (1 active Live Activity): `compactLeading` (single semantic SF Symbol / brand mark) + `compactTrailing` (single `.monospacedDigit()` live metric), narrow and snug against the camera cutout with **zero extra inner padding** toward the camera so both wings read cohesively as **one unified piece of information**. [APPLE: HIG-LA, API-DI]
   2. `minimal` (2+ concurrent Live Activities): attached circular/oval indicator + detached circular glyph. [APPLE: HIG-LA, API-DI]
   3. `expanded` (transiently presented on due todo, meeting completion, or explicit summon): structured strictly into `DynamicIslandExpandedRegion` `.leading`, `.trailing`, `.center` (single glanceable headline + at most 1-line secondary context, `14–16pt` concentric margin), and `.bottom` (at most **2** concentric `Capsule` action pills aligned to the outer radius via `ContainerRelativeShape` / `ConcentricRectangle`). [APPLE: HIG-LA, API-DI]
-- **Forbidden inside Dynamic Island ("Don't Scroll / Not a Mini-App"):** Zero `ScrollView`, `List`, `LazyVStack`, multi-row checklists, square checkboxes, text fields, or inner `Divider` lines slicing across the cutout. Multi-item todo lists and fuzzy memory recall belong exclusively in the `⌥Space` Spotlight Launcher. [APPLE: HIG-LA]
+- **Forbidden inside Dynamic Island ("Don't Scroll / Not a Mini-App"):** Zero `ScrollView`, `List`, `LazyVStack`, multi-row checklists, square checkboxes, text fields, or inner `Divider` lines slicing across the cutout. Multi-item todo lists and fuzzy memory recall belong exclusively in the `⌘⌘` Spotlight Launcher. [APPLE: HIG-LA]
 
 ---
 
