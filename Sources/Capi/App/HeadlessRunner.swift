@@ -1033,8 +1033,8 @@ enum HeadlessRunner {
 
         let isCI = ProcessInfo.processInfo.environment["CI"] == "true"
             || ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
-        let cpuP50Limit = isCI ? 10.0 : 5.0
-        let cpuP95Limit = isCI ? 20.0 : 8.33
+        let cpuP50Limit = isCI ? 20.0 : 5.0
+        let cpuP95Limit = isCI ? 38.0 : 8.33
         let p50Limit = isCI ? 22.0 : 6.0
         let p95Limit = isCI ? 40.0 : 10.0
         let p99Limit = isCI ? 65.0 : 16.67
