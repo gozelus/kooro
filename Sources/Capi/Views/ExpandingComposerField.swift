@@ -561,6 +561,13 @@ final class CapiComposerTextView: CapiFieldEditor {
         (fontSize * 1.42).rounded()
     }
 
+    /// Half-leading optical vertical centering offset so placeholder & typed text sit centered in `singleLinePixelHeight`.
+    var opticalBaselineOffset: CGFloat {
+        let resolvedFont = NSFont.systemFont(ofSize: fontSize, weight: .regular)
+        let naturalHeight = resolvedFont.ascender - resolvedFont.descender
+        return max(0, (singleLinePixelHeight - naturalHeight) * 0.5)
+    }
+
     override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
         super.init(frame: frameRect, textContainer: container)
         configureDefaults()
@@ -631,6 +638,7 @@ final class CapiComposerTextView: CapiFieldEditor {
             .font: resolvedFont,
             .foregroundColor: resolvedColor,
             .kern: kern,
+            .baselineOffset: opticalBaselineOffset,
             .paragraphStyle: paragraph
         ]
         self.typingAttributes = attrs
@@ -676,6 +684,7 @@ final class CapiComposerTextView: CapiFieldEditor {
                 .font: NSFont.systemFont(ofSize: fontSize, weight: .regular),
                 .foregroundColor: placeholderColor,
                 .kern: kern,
+                .baselineOffset: opticalBaselineOffset,
                 .paragraphStyle: paragraph
             ]
         )

@@ -23,7 +23,7 @@ struct MenuBarCockpitView: View {
     @State private var activeDrawer: TopDrawer?
     @State private var draftMessage: String = ""
     @State private var draftPastedChips: [ComposerPastedChip] = []
-    @State private var draftComposerHeight: CGFloat = 19
+    @State private var draftComposerHeight: CGFloat = 18
     @State private var composerFocusTrigger: Int = 0
     @State private var hoveredTodoID: String?
     @State private var copiedStreamItemID: String?
@@ -104,6 +104,25 @@ struct MenuBarCockpitView: View {
             }
     }
 
+    private var streamingInlineWorker: CockpitActiveWorker? {
+        guard state.liveStreamingMarkdown != nil else { return nil }
+        if let streamingID = state.liveStreamingEntryID,
+           let matched = resolvedActiveWorkers.first(where: { $0.id == streamingID })
+        {
+            return matched
+        }
+        return resolvedActiveWorkers.last
+    }
+
+    /// Background workers not already represented by the inline bottom `liveStreamingCard`.
+    /// Prevents rendering two loading cards simultaneously for a single active worker.
+    private var backgroundOnlyWorkers: [CockpitActiveWorker] {
+        guard let inlineWorker = streamingInlineWorker else {
+            return resolvedActiveWorkers
+        }
+        return resolvedActiveWorkers.filter { $0.id != inlineWorker.id }
+    }
+
     private var openTodoCount: Int {
         state.todos.filter { !$0.isCompleted }.count
     }
@@ -127,7 +146,7 @@ struct MenuBarCockpitView: View {
     }
 
     private var isSingleLineComposer: Bool {
-        draftPastedChips.isEmpty && draftComposerHeight <= 30
+        draftPastedChips.isEmpty && draftComposerHeight <= 20
     }
 
     private struct ResolvedStreamEntry: Identifiable {
@@ -165,9 +184,9 @@ struct MenuBarCockpitView: View {
             }
             .animation(isSnapshotMode ? nil : CapiMotion.standard(reduceMotion: reduceMotion), value: state.meeting)
 
-            // Scoped active workers strip container (A-18, M-29).
+            // Scoped background-only workers strip (excludes the inline streaming turn to prevent duplicate loading cards).
             VStack(spacing: 0) {
-                if !resolvedActiveWorkers.isEmpty {
+                if !backgroundOnlyWorkers.isEmpty {
                     activeWorkersStrip
                         .padding(.horizontal, 8.z(z))
                         .padding(.bottom, 4.z(z))
@@ -176,7 +195,7 @@ struct MenuBarCockpitView: View {
             }
             .animation(
                 isSnapshotMode ? nil : CapiMotion.standard(reduceMotion: reduceMotion),
-                value: resolvedActiveWorkers.map(\.id)
+                value: backgroundOnlyWorkers.map(\.id)
             )
 
             // Scoped status banner container with semantic severity (A-03, M-29, PM-15).
@@ -1066,7 +1085,7 @@ struct MenuBarCockpitView: View {
 
     private var activeWorkersStrip: some View {
         VStack(spacing: 4.z(z)) {
-            ForEach(resolvedActiveWorkers) { worker in
+            ForEach(backgroundOnlyWorkers) { worker in
                 VStack(alignment: .leading, spacing: 3.z(z)) {
                     HStack(spacing: 6.z(z)) {
                         workerActivityIndicator
@@ -1239,7 +1258,7 @@ struct MenuBarCockpitView: View {
                 .id(streamBottomAnchorID)
         }
         .padding(.horizontal, 8.z(z))
-        .padding(.top, 4.z(z))
+        .padding(.top, 6.z(z))
         .padding(.bottom, 8.z(z))
         .animation(
             isSnapshotMode ? nil : CapiMotion.standard(reduceMotion: reduceMotion),
@@ -1259,6 +1278,7 @@ struct MenuBarCockpitView: View {
                     ZStack(alignment: .bottom) {
                         streamScrollView(streamContent)
                             .frame(minHeight: 300.z(z), maxHeight: 420.z(z))
+                            .clipped()
                             .onAppear {
                                 isPinnedToBottom = true
                                 hasUnseenStreamActivity = false
@@ -1949,27 +1969,56 @@ struct MenuBarCockpitView: View {
         let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
         let badge = state.liveStreamingEngineBadge
             ?? "\(state.agentConfig.selectedHarnessShortName) · \(state.agentConfig.compactModelShortLabel)"
+        let activeWorker = streamingInlineWorker
         let liveBorder = isHighContrast ? Color.accentColor : Color.accentColor.opacity(0.45)
 
         return VStack(alignment: .leading, spacing: 7.z(z)) {
-            HStack(spacing: 6.z(z)) {
+            HStack(alignment: .center, spacing: 6.z(z)) {
                 streamingActivityIndicator
                     .accessibilityHidden(true)
 
-                Text("Kooro 正在思考与输出…")
+                Text(trimmed.isEmpty ? "正在思考…" : "正在输出…")
                     .font(.system(size: 11.5.z(z), weight: .semibold))
                     .foregroundStyle(resolvedInk)
 
                 compactTag(badge)
 
                 Spacer(minLength: 4.z(z))
+
+                if let worker = activeWorker {
+                    Text(worker.formattedElapsed)
+                        .font(.system(size: 10.z(z), weight: .medium, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(resolvedInk2)
+                        .contentTransition(isSnapshotMode || reduceMotion ? .identity : .numericText())
+                        .animation(
+                            isSnapshotMode ? nil : CapiMotion.glide(reduceMotion: reduceMotion),
+                            value: worker.elapsedSeconds
+                        )
+
+                    Button {
+                        dispatchCancelWorker(worker.id)
+                    } label: {
+                        Text("取消")
+                            .font(.system(size: 10.5.z(z), weight: .medium))
+                            .foregroundStyle(s.accentDanger)
+                            .padding(.horizontal, 7.z(z))
+                            .frame(height: 20.z(z))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(
+                        CockpitPillButtonStyle(
+                            surface: s,
+                            isActive: false,
+                            isSnapshotMode: isSnapshotMode,
+                            shape: .capsule
+                        )
+                    )
+                    .accessibilityLabel("取消当前任务")
+                }
             }
 
-            if trimmed.isEmpty {
-                Text("正在 Auto 权限下读取记忆并执行推理…")
-                    .font(.system(size: 11.5.z(z), weight: .regular))
-                    .foregroundStyle(resolvedInk2)
-            } else {
+            if !trimmed.isEmpty {
                 AssistantMarkdownView(
                     markdown: markdown,
                     palette: palette,
@@ -1996,31 +2045,25 @@ struct MenuBarCockpitView: View {
     private var bottomComposerSection: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6.z(z)) {
-                VStack(spacing: 0) {
-                    if !draftPastedChips.isEmpty {
-                        SmartPastedChipStripView(
-                            chips: draftPastedChips,
-                            surface: s,
-                            isSnapshotMode: isSnapshotMode,
-                            onExpand: { chip in
-                                draftPastedChips.removeAll { $0.id == chip.id }
-                                let sep = (draftMessage.isEmpty || draftMessage.hasSuffix(" ") || draftMessage.hasSuffix("\n")) ? "" : " "
-                                draftMessage += sep + chip.rawText
-                                composerFocusTrigger += 1
-                            },
-                            onRemove: { id in
-                                draftPastedChips.removeAll { $0.id == id }
-                            }
-                        )
-                        .transition(.opacity)
-                    }
+                if !draftPastedChips.isEmpty {
+                    SmartPastedChipStripView(
+                        chips: draftPastedChips,
+                        surface: s,
+                        isSnapshotMode: isSnapshotMode,
+                        onExpand: { chip in
+                            draftPastedChips.removeAll { $0.id == chip.id }
+                            let sep = (draftMessage.isEmpty || draftMessage.hasSuffix(" ") || draftMessage.hasSuffix("\n")) ? "" : " "
+                            draftMessage += sep + chip.rawText
+                            composerFocusTrigger += 1
+                        },
+                        onRemove: { id in
+                            draftPastedChips.removeAll { $0.id == id }
+                        }
+                    )
+                    .transition(.opacity)
                 }
-                .animation(
-                    CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: isSnapshotMode),
-                    value: draftPastedChips.map(\.id)
-                )
 
-                HStack(alignment: .bottom, spacing: 8.z(z)) {
+                HStack(alignment: isSingleLineComposer ? .center : .bottom, spacing: 8.z(z)) {
                     ExpandingComposerField(
                         text: $draftMessage,
                         unscaledContentHeight: $draftComposerHeight,
@@ -2031,7 +2074,7 @@ struct MenuBarCockpitView: View {
                         surfacePalette: s,
                         fontSize: 13,
                         maxLines: 5,
-                        minRowHeight: draftPastedChips.isEmpty ? 26 : 20,
+                        minRowHeight: draftPastedChips.isEmpty ? 24 : 20,
                         fieldIdentifier: "cockpit",
                         focusTrigger: composerFocusTrigger,
                         allowsVerticalListNavigation: false,
@@ -2074,6 +2117,10 @@ struct MenuBarCockpitView: View {
                     .accessibilityLabel("发送消息给 Kooro")
                 }
             }
+            .animation(
+                CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: isSnapshotMode),
+                value: draftPastedChips.map(\.id)
+            )
             .padding(.horizontal, 10.z(z))
             .padding(.vertical, 6.z(z))
             .background {
@@ -2167,7 +2214,7 @@ struct MenuBarCockpitView: View {
         let composed = ComposerPastedChip.composePrompt(chips: draftPastedChips, text: draftMessage)
         guard !composed.isEmpty else { return }
         draftPastedChips = []
-        draftComposerHeight = 19
+        draftComposerHeight = 18
         draftMessage = ""
         if callbacks.usesCustomSendMessage {
             callbacks.onSendMessage(composed)

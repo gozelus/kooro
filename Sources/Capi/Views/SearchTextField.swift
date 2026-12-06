@@ -356,9 +356,70 @@ class CapiFieldEditor: NSTextView {
     }
 }
 
+/// Vertically centers single-line field text & editor rect inside tall borderless `NSTextField` frames.
+final class CapiCenteredTextFieldCell: NSTextFieldCell {
+    private func verticallyCenteredRect(for rect: NSRect) -> NSRect {
+        let cellHeight = cellSize(forBounds: rect).height
+        let deltaY = max(0, ((rect.height - cellHeight) * 0.5).rounded())
+        return NSRect(
+            x: rect.origin.x,
+            y: rect.origin.y + deltaY,
+            width: rect.width,
+            height: max(cellHeight, rect.height - deltaY)
+        )
+    }
+
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        super.drawingRect(forBounds: verticallyCenteredRect(for: rect))
+    }
+
+    override func titleRect(forBounds rect: NSRect) -> NSRect {
+        verticallyCenteredRect(for: rect)
+    }
+
+    override func edit(
+        withFrame rect: NSRect,
+        in controlView: NSView,
+        editor textObj: NSText,
+        delegate: Any?,
+        event: NSEvent?
+    ) {
+        super.edit(
+            withFrame: verticallyCenteredRect(for: rect),
+            in: controlView,
+            editor: textObj,
+            delegate: delegate,
+            event: event
+        )
+    }
+
+    override func select(
+        withFrame rect: NSRect,
+        in controlView: NSView,
+        editor textObj: NSText,
+        delegate: Any?,
+        start selStart: Int,
+        length selLength: Int
+    ) {
+        super.select(
+            withFrame: verticallyCenteredRect(for: rect),
+            in: controlView,
+            editor: textObj,
+            delegate: delegate,
+            start: selStart,
+            length: selLength
+        )
+    }
+}
+
 /// Subclass ensuring custom caret color is applied on focus and standard editing shortcuts
 /// (`⌘A`, `⌘C`, `⌘V`, `⌘X`, `⌘Z`, `⇧⌘Z`) work reliably without disturbing active IME composition.
 final class CapiNativeTextField: NSTextField, CapiFocusableInputView {
+    override class var cellClass: AnyClass? {
+        get { CapiCenteredTextFieldCell.self }
+        set {}
+    }
+
     var caretColor: NSColor = .textInsertionPointColor
     var onSyncCommittedText: ((String) -> Void)?
     var onMoveToWindow: ((NSWindow) -> Void)?

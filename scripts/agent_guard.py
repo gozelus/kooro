@@ -78,6 +78,8 @@ FORBIDDEN_SLOP_SYMBOLS = [
     'compactTag("本地记忆")',
     'compactTag("Auto 权限")',
     "感知正常",
+    "正在 Auto 权限下读取记忆并执行推理",
+    "Kooro 正在思考与输出",
 ]
 
 VALID_KEY_TOKENS = ("↵", "Esc", "Tab", "⌫", "⌘", "⌃", "⌥", "⇧", "↑", "↓")
@@ -364,6 +366,99 @@ def _is_floating_glass_view(rel_path: str) -> bool:
 
 # MARK: - Core File & Workspace Audit Rules (AG-BRAND-1 .. AG-HTML-9)
 
+def find_phantom_wrapper_stacks_in_spaced_parents(source: str) -> list[tuple[str, str, int]]:
+    chars = list(source)
+    n = len(chars)
+    hits: list[tuple[str, str, int]] = []
+
+    def line_number(idx: int) -> int:
+        return source[:idx].count("\n") + 1
+
+    def match_stack(idx: int) -> tuple[str, str, int, int, int] | None:
+        for kind in ("VStack", "HStack", "ZStack"):
+            tlen = len(kind)
+            if idx + tlen > n or "".join(chars[idx : idx + tlen]) != kind:
+                continue
+            prev_ok = (idx == 0) or (not _is_ident_char(chars[idx - 1]) and chars[idx - 1] != ".")
+            if not prev_ok:
+                continue
+            j = idx + tlen
+            if j < n and _is_ident_char(chars[j]):
+                continue
+            while j < n and chars[j].isspace():
+                j += 1
+            args = ""
+            if j < n and chars[j] == "(":
+                arg_end = _skip_balanced(chars, j, "(", ")")
+                args = "".join(chars[j + 1 : max(j + 1, arg_end - 1)])
+                j = arg_end
+                while j < n and chars[j].isspace():
+                    j += 1
+            if j < n and chars[j] == "{":
+                body_end = _skip_balanced(chars, j, "{", "}")
+                return kind, args, j + 1, max(j + 1, body_end - 1), body_end
+        return None
+
+    def is_zero_spacing_args(args: str) -> bool:
+        return bool(re.search(r"\bspacing\s*:\s*0(?:\.0+)?(?=\s*(?:,|$))", args))
+
+    def is_single_branch_conditional_only(body_start: int, body_end: int) -> bool:
+        k = body_start
+        while k < body_end and chars[k].isspace():
+            k += 1
+        if k + 2 >= body_end or chars[k] != "i" or chars[k + 1] != "f":
+            return False
+        if not (chars[k + 2].isspace() or chars[k + 2] == "("):
+            return False
+        cursor = k + 2
+        while cursor < body_end:
+            c = chars[cursor]
+            if c == '"':
+                cursor = _skip_quoted_string(chars, cursor)
+                continue
+            if c == "{":
+                break
+            cursor += 1
+        if cursor >= body_end or chars[cursor] != "{":
+            return False
+        tail = _skip_balanced(chars, cursor, "{", "}")
+        while tail < body_end and chars[tail].isspace():
+            tail += 1
+        return tail >= body_end
+
+    def scan_direct_children(parent_kind: str, body_start: int, body_end: int) -> None:
+        k = body_start
+        while k < body_end:
+            c = chars[k]
+            if c == '"':
+                k = _skip_quoted_string(chars, k)
+                continue
+            if c == "{":
+                k = _skip_balanced(chars, k, "{", "}")
+                continue
+            if c in ("V", "H", "Z"):
+                st = match_stack(k)
+                if st is not None:
+                    ckind, _, cstart, cend, after_close = st
+                    if is_single_branch_conditional_only(cstart, cend):
+                        hits.append((parent_kind, ckind, line_number(k)))
+                    k = after_close
+                    continue
+            k += 1
+
+    i = 0
+    while i < n:
+        if chars[i] == '"':
+            i = _skip_quoted_string(chars, i)
+            continue
+        if chars[i] in ("V", "H"):
+            st = match_stack(i)
+            if st is not None and not is_zero_spacing_args(st[1]):
+                scan_direct_children(st[0], st[2], st[3])
+        i += 1
+    return hits
+
+
 def audit_swift_file(rel_path: str, content: str) -> list[str]:
     v: list[str] = []
     stripped = strip_swift_comments_preserving_lines(content)
@@ -536,6 +631,31 @@ def audit_swift_file(rel_path: str, content: str) -> list[str]:
         btn_count = len(re.findall(r"\bButton\s*[\(\{]", stripped))
         if btn_count > 2:
             v.append(f"[AG-DI-8] Dynamic Island allows <= 2 capsule Buttons (found {btn_count} in {rel_path}).")
+
+    # AG-LOAD-10: Single-source-of-truth loading indicators (never duplicate top strip + inline card)
+    if rel_path == "Sources/Capi/Views/Assistant/MenuBarCockpitView.swift":
+        if "backgroundOnlyWorkers" not in stripped or "streamingInlineWorker" not in stripped:
+            v.append("[AG-LOAD-10] MenuBarCockpitView must deduplicate inline worker via streamingInlineWorker/backgroundOnlyWorkers.")
+        if "!resolvedActiveWorkers.isEmpty" in stripped or "ForEach(resolvedActiveWorkers)" in stripped:
+            v.append("[AG-LOAD-10] MenuBarCockpitView activeWorkersStrip must use backgroundOnlyWorkers instead of resolvedActiveWorkers.")
+        if "HStack(alignment: isSingleLineComposer ? .center : .bottom" not in stripped:
+            v.append("[AG-ALIGN-11] MenuBarCockpitView composer HStack must align single-line rows via isSingleLineComposer ? .center : .bottom.")
+
+    # AG-ALIGN-11: Phantom conditional wrapper stacks & optical input centering across Views
+    if rel_path.startswith("Sources/Capi/Views/"):
+        for parent_kind, child_kind, line_no in find_phantom_wrapper_stacks_in_spaced_parents(stripped):
+            v.append(
+                f"[AG-ALIGN-11] Phantom single-branch conditional '{child_kind}' wrapper inside spaced '{parent_kind}' at {rel_path}:{line_no} injects asymmetric gap."
+            )
+
+    if rel_path == "Sources/Capi/Views/ExpandingComposerField.swift":
+        if "opticalBaselineOffset" not in stripped or stripped.count(".baselineOffset: opticalBaselineOffset") < 2:
+            v.append("[AG-ALIGN-11] CapiComposerTextView in ExpandingComposerField.swift must apply .baselineOffset: opticalBaselineOffset in both typingAttributes and draw(_:) placeholder.")
+
+    if rel_path == "Sources/Capi/Views/SearchTextField.swift":
+        for req in ("class CapiCenteredTextFieldCell", "drawingRect(forBounds:", "CapiCenteredTextFieldCell.self"):
+            if req not in stripped:
+                v.append(f"[AG-ALIGN-11] SearchTextField.swift missing vertically centered NSTextFieldCell contract '{req}'.")
 
     return v
 
@@ -1314,6 +1434,67 @@ def run_self_test() -> int:
             tmp_root,
         )
         assert json.loads(r.stdout)["decision"] == "allow", f"14 failed: {r.stdout}"
+
+        # 15. Backtest Gate G-18: Duplicate Cockpit loading & misaligned composer/search inputs blocked at PreToolUse
+        bad_cockpit_load = """
+        struct MenuBarCockpitView: View {
+            var body: some View {
+                VStack(spacing: 0) {
+                    if !resolvedActiveWorkers.isEmpty { ForEach(resolvedActiveWorkers) { _ in EmptyView() } }
+                    Text("正在 Auto 权限下读取记忆并执行推理…")
+                    HStack(alignment: .bottom, spacing: 8) { EmptyView() }
+                }
+            }
+        }
+        """
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/Views/Assistant/MenuBarCockpitView.swift"), "Content": bad_cockpit_load}}},
+            tmp_root,
+        )
+        out15a = json.loads(r.stdout)
+        assert out15a["decision"] == "deny" and "AG-LOAD-10" in out15a["reason"] and "AG-ALIGN-11" in out15a["reason"], f"15a failed: {out15a}"
+
+        bad_phantom_wrapper = """
+        struct SampleComposerView: View {
+            var showChip: Bool = false
+            var body: some View {
+                VStack(alignment: .leading, spacing: 6) {
+                    VStack(spacing: 0) {
+                        if showChip {
+                            Text("chip")
+                        }
+                    }
+                    HStack(alignment: .center) { Text("input") }
+                }
+            }
+        }
+        """
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/Views/SampleComposerView.swift"), "Content": bad_phantom_wrapper}}},
+            tmp_root,
+        )
+        out15b = json.loads(r.stdout)
+        assert out15b["decision"] == "deny" and "AG-ALIGN-11" in out15b["reason"], f"15b failed: {out15b}"
+
+        bad_composer = "final class CapiComposerTextView { func applyUniformTypingAttributes() {} }"
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/Views/ExpandingComposerField.swift"), "Content": bad_composer}}},
+            tmp_root,
+        )
+        out15c = json.loads(r.stdout)
+        assert out15c["decision"] == "deny" and "AG-ALIGN-11" in out15c["reason"], f"15c failed: {out15c}"
+
+        bad_search = "final class CapiNativeTextField: NSTextField {}"
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/Views/SearchTextField.swift"), "Content": bad_search}}},
+            tmp_root,
+        )
+        out15d = json.loads(r.stdout)
+        assert out15d["decision"] == "deny" and "AG-ALIGN-11" in out15d["reason"], f"15d failed: {out15d}"
 
     print("AGENT_GUARD_SELFTEST_OK")
     return 0

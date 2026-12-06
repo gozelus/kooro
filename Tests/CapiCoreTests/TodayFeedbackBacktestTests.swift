@@ -512,6 +512,63 @@ final class TodayFeedbackBacktestTests: XCTestCase {
         XCTAssertTrue(stdout.contains("AGENT_GUARD_SELFTEST_OK"), "Expected AGENT_GUARD_SELFTEST_OK, got \(stdout)")
     }
 
+    // MARK: - 12. Duplicate Cockpit Loading Indicators & Vertical Input Misalignment Rejected (Gate G-18)
+
+    func testBacktest12_DuplicateCockpitLoadingAndMisalignedComposerRejected() throws {
+        // Reproduce the exact broken patterns from user feedback (screenshot `clipboard-1796577419129.png`):
+        // 1) Duplicate top activeWorkersStrip (`resolvedActiveWorkers`) alongside bottom inline `liveStreamingCard` + filler text
+        // 2) Unconditional `VStack(spacing: 0) { if !draftPastedChips.isEmpty ... }` inside spaced `VStack(spacing: 6)` + `.bottom` HStack alignment
+        // 3) Missing `opticalBaselineOffset` in `ExpandingComposerField` & missing `CapiCenteredTextFieldCell` in `SearchTextField`
+        let brokenCockpit = """
+        struct MenuBarCockpitView: View {
+            var body: some View {
+                VStack(spacing: 0) {
+                    if !resolvedActiveWorkers.isEmpty {
+                        ForEach(resolvedActiveWorkers) { _ in EmptyView() }
+                    }
+                    Text("Kooro 正在思考与输出…")
+                    Text("正在 Auto 权限下读取记忆并执行推理…")
+                    VStack(alignment: .leading, spacing: 6) {
+                        VStack(spacing: 0) {
+                            if !draftPastedChips.isEmpty {
+                                Text("chip")
+                            }
+                        }
+                        HStack(alignment: .bottom, spacing: 8) {
+                            ExpandingComposerField()
+                        }
+                    }
+                }
+            }
+        }
+        """
+        let brokenComposer = """
+        final class CapiComposerTextView {
+            func applyUniformTypingAttributes() {
+                let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13)]
+                _ = attrs
+            }
+            override func draw(_ dirtyRect: NSRect) {}
+        }
+        """
+        let brokenSearchField = "final class CapiNativeTextField: NSTextField {}"
+
+        let failures = UIUXPhilosophyGateTests.validateSingleLoadingAndInputAlignment(
+            cockpitSource: brokenCockpit,
+            expandingComposerSource: brokenComposer,
+            searchFieldSource: brokenSearchField,
+            viewFiles: [("Sources/Capi/Views/Assistant/MenuBarCockpitView.swift", brokenCockpit)]
+        )
+        XCTAssertTrue(failures.contains { $0.contains("backgroundOnlyWorkers") }, "Got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("resolvedActiveWorkers") }, "Got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("正在 Auto 权限下读取记忆并执行推理") }, "Got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("isSingleLineComposer ? .center : .bottom") }, "Got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("hardcode HStack(alignment: .bottom)") }, "Got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("Phantom empty conditional wrapper 'VStack' inside spaced 'VStack'") }, "Got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("opticalBaselineOffset") }, "Got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("CapiCenteredTextFieldCell") }, "Got \(failures)")
+    }
+
     // MARK: - Clean Baseline HTML Fixture Helper
 
     private static func minimalValidPrototypeHTML() -> String {
