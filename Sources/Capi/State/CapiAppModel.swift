@@ -255,6 +255,8 @@ final class CapiAppModel {
     var onResetPanelPosition: (() -> Void)?
     var onStatusBarNeedsUpdate: (() -> Void)?
     var onDeliverNotification: ((_ identifier: String, _ title: String, _ body: String, _ category: String, _ userInfo: [String: String]) -> Void)?
+    var onOpenFileOverride: ((URL) -> Void)?
+    var onOpenURLOverride: ((URL) -> Void)?
 
     // Snapshot testing flag (renders pure SwiftUI caret text inside ImageRenderer, suppresses live probes/timers)
     var isSnapshotMode = false
@@ -1523,7 +1525,7 @@ final class CapiAppModel {
                     .updateAvailable(
                         tagName: info.tagName,
                         title: "发现新版本 \(info.tagName)",
-                        subtitle: "点击立即下载更新或查看版本说明"
+                        subtitle: "按 Return 立即下载更新或查看版本说明"
                     )
                 )
             default:
@@ -2328,10 +2330,19 @@ final class CapiAppModel {
                     }
                     return
                 }
-                if let entry = timelineEntries.first(where: { $0.id == entryID }),
-                   !entry.proposedActions.contains(where: { (entry.actionResolutions[$0.id] ?? .pending) == .pending })
-                {
-                    markLauncherEntryRead(entryID)
+                if let entry = timelineEntries.first(where: { $0.id == entryID }) {
+                    if let pending = firstPendingCockpitAction(for: entry) {
+                        if commandModifier {
+                            resolveLauncherApproval(
+                                entryID: entryID,
+                                action: pending,
+                                resolution: .approved
+                            )
+                            return
+                        }
+                    } else {
+                        markLauncherEntryRead(entryID)
+                    }
                 }
                 return
 
@@ -4321,11 +4332,377 @@ final class CapiAppModel {
     func openFileAtPath(_ rawPath: String) {
         let expanded = (rawPath as NSString).expandingTildeInPath
         let url = URL(fileURLWithPath: expanded)
+        if let override = onOpenFileOverride {
+            override(url)
+            return
+        }
         if FileManager.default.fileExists(atPath: url.path) {
             NSWorkspace.shared.open(url)
         } else {
             NSWorkspace.shared.open(memoryVault.rootURL)
         }
+    }
+
+    func openMeetingPrivacySettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") else {
+            return
+        }
+        if let override = onOpenURLOverride {
+            override(url)
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    func openCockpitFromLauncher() {
+        onDismissPanel?()
+        onOpenCockpit?()
+    }
+
+    func expandLastLauncherPastedChip() {
+        guard let last = launcherPastedChips.last else { return }
+        expandLauncherPastedChip(last)
+    }
+
+    func cyclePreferredHarness() {
+        let supported = cockpitAgentConfig.supportedHarnesses
+        let available = supported.filter(\.isAvailable)
+        let pool = available.count >= 2 ? available : supported
+        guard !pool.isEmpty else { return }
+        let currentIdx = pool.firstIndex { $0.id == cockpitAgentConfig.selectedHarnessID } ?? -1
+        let next = pool[(currentIdx + 1) % pool.count]
+        selectPreferredHarness(id: next.id)
+        mascot.impulse(squash: 0.93, roll: 0.11)
+        showTransientStatus("已切换引擎 · \(next.name)")
+    }
+
+    func cyclePreferredModel() {
+        let models = cockpitAgentConfig.availableModels
+        guard !models.isEmpty else { return }
+        let currentIdx = models.firstIndex { $0.id == cockpitAgentConfig.selectedModelID } ?? -1
+        let next = models[(currentIdx + 1) % models.count]
+        selectPreferredModel(id: next.id)
+        mascot.impulse(squash: 0.93, roll: 0.11)
+        showTransientStatus("已切换模型 · \(next.title)")
+    }
+
+    func cycleReasoningEffort() {
+        let efforts = cockpitAgentConfig.effortOptions
+        guard !efforts.isEmpty else { return }
+        let currentIdx = efforts.firstIndex { $0.id == cockpitAgentConfig.selectedEffortID } ?? -1
+        let next = efforts[(currentIdx + 1) % efforts.count]
+        selectReasoningEffort(id: next.id)
+        mascot.impulse(squash: 0.94, nodPitch: 0.18)
+        let label = next.id == "medium" ? "Auto" : next.shortLabel
+        showTransientStatus("思考强度 · \(label)")
+    }
+
+    func firstPendingCockpitAction(for entry: TimelineEntry) -> CockpitProposedAction? {
+        guard let proposed = entry.proposedActions.first(where: {
+            (entry.actionResolutions[$0.id] ?? .pending) == .pending
+        }) else {
+            return nil
+        }
+        return CockpitProposedAction(
+            id: proposed.id.uuidString,
+            title: proposed.title,
+            command: proposed.command,
+            targetEntity: proposed.targetEntity,
+            isDestructive: proposed.isDestructive,
+            resolution: .pending,
+            resolutionNote: entry.actionNotes[proposed.id]
+        )
+    }
+
+    // MARK: - Unified Panel Keyboard Router (Zero Mouse-Only Controls)
+
+    @MainActor
+    func handlePanelKeyCommand(
+        keyCode: UInt16,
+        charactersIgnoringModifiers rawChars: String,
+        modifiers rawMods: NSEvent.ModifierFlags,
+        isEditingText: Bool
+    ) -> Bool {
+        let mods = rawMods.intersection([.command, .option, .control, .shift])
+        let chars = rawChars.lowercased()
+
+        // UI Zoom (`⌘+`, `⌘=`, `⌘-`, `⌘0`)
+        let isZoomIn = (mods == .command && (chars == "=" || chars == "+" || keyCode == 24 || keyCode == 69))
+            || (mods == [.command, .shift] && (chars == "+" || chars == "=" || keyCode == 24))
+        if isZoomIn {
+            zoomInUI()
+            return true
+        }
+        if mods == .command && (chars == "-" || keyCode == 27 || keyCode == 78) {
+            zoomOutUI()
+            return true
+        }
+        if mods == .command && (chars == "0" || keyCode == 29 || keyCode == 82) {
+            resetUIZoom()
+            return true
+        }
+
+        // ⌃P / ⌃N navigation parity
+        if mods == .control {
+            if chars == "p" {
+                moveSelection(delta: -1)
+                return true
+            }
+            if chars == "n" {
+                moveSelection(delta: 1)
+                return true
+            }
+        }
+
+        // ⌘↵ (Inline Quick Answer / Approval Execution / Reveal in Finder / Copy-only)
+        if mods == .command && (keyCode == 36 || keyCode == 76) {
+            handleReturn(commandModifier: true)
+            return true
+        }
+
+        // Non-editing navigation fallback (e.g. when focus left field editor)
+        if !isEditingText && mods.isEmpty {
+            switch keyCode {
+            case 126: // Up arrow
+                moveSelection(delta: -1)
+                return true
+            case 125: // Down arrow
+                moveSelection(delta: 1)
+                return true
+            case 36, 76: // Return / Keypad Enter
+                handleReturn(commandModifier: false)
+                return true
+            case 48: // Tab
+                handleTab(shiftPressed: false)
+                return true
+            case 53: // Escape
+                handleEscape()
+                return true
+            case 49 where surfaceMode == .launcher && QuickLookPreviewController.shared.isVisible:
+                toggleQuickLookForSelection()
+                return true
+            default:
+                break
+            }
+        } else if !isEditingText && mods == .shift && keyCode == 48 {
+            handleTab(shiftPressed: true)
+            return true
+        }
+
+        // ⌘, opens Settings
+        if mods == .command && chars == "," {
+            onOpenSettings?()
+            return true
+        }
+
+        // ⌘K toggles Contextual Actions Popover (available across every mode & stage)
+        if mods == .command && chars == "k" {
+            toggleActionsPopover()
+            return true
+        }
+
+        // Launcher mode & detail stages
+        if surfaceMode == .launcher {
+            // ⇧⌘V switches cleanly into Clipboard History from inside Launcher
+            if mods == [.command, .shift] && chars == "v" {
+                enterClipboardHistory()
+                return true
+            }
+
+            // ⌃⌘M opens live/finalizing Meeting stage
+            if mods == [.command, .control] && chars == "m",
+               (isMeetingRecording || isFinalizingMeeting),
+               launcherStageMode != .meeting
+            {
+                launcherQuery = ""
+                launcherStageMode = .meeting
+                return true
+            }
+
+            // ⌘E expands the condensed Smart Pasted Chip back into editable text
+            if mods == .command && chars == "e", !launcherPastedChips.isEmpty {
+                expandLastLauncherPastedChip()
+                return true
+            }
+
+            if launcherStageMode == .idle && isAgentComposeIntent {
+                if mods == [.command, .shift] && chars == "e" {
+                    cyclePreferredHarness()
+                    return true
+                }
+                if mods == [.command, .shift] && chars == "m" {
+                    cyclePreferredModel()
+                    return true
+                }
+                if mods == [.command, .shift] && chars == "t" {
+                    cycleReasoningEffort()
+                    return true
+                }
+            }
+
+            switch launcherStageMode {
+            case .running(let workerID):
+                if mods == .command && chars == "." && activeWorkers.contains(where: { $0.id == workerID }) {
+                    stopWorkerFromLauncher(workerID: workerID)
+                    return true
+                }
+                if mods == .command && chars == "o" {
+                    openCockpitFromLauncher()
+                    return true
+                }
+
+            case .fast:
+                if mods == .command && chars == "." && isStreamingInlineAnswer {
+                    stopInlineAssistantAnswer()
+                    return true
+                }
+                if mods == .command && chars == "s" && !isStreamingInlineAnswer && !assistantAnswerMarkdown.isEmpty {
+                    saveAssistantConclusionToMemory(title: lastFastQuery, markdown: assistantAnswerMarkdown)
+                    return true
+                }
+                if mods == [.command, .shift] && chars == "c" && !assistantAnswerMarkdown.isEmpty {
+                    copyInlineAssistantAnswer()
+                    return true
+                }
+                if mods == .command, let digit = Int(chars), (1...3).contains(digit),
+                   assistantSourceCitations.indices.contains(digit - 1)
+                {
+                    openFileAtPath(assistantSourceCitations[digit - 1].filePath)
+                    return true
+                }
+
+            case .recall(let entryID):
+                let entry = timelineEntries.first(where: { $0.id == entryID })
+                if let entry, let pending = firstPendingCockpitAction(for: entry) {
+                    if mods == .command && chars == "i" {
+                        resolveLauncherApproval(entryID: entryID, action: pending, resolution: .ignored)
+                        return true
+                    }
+                    if mods == .command && chars == "g" {
+                        resolveLauncherApproval(entryID: entryID, action: pending, resolution: .guardrailed)
+                        return true
+                    }
+                    if mods == .command && keyCode == UInt16(VirtualKeyCode.delete) && composedLauncherText().isEmpty {
+                        resolveLauncherApproval(entryID: entryID, action: pending, resolution: .ignored)
+                        return true
+                    }
+                }
+                if mods == .command && chars == "s", let entry {
+                    saveAssistantConclusionToMemory(
+                        title: Self.launcherTitle(for: entry, in: timelineEntries),
+                        markdown: entry.text
+                    )
+                    return true
+                }
+                if mods == .command && chars == "o", let path = entry?.sourceFilePath, !path.isEmpty {
+                    openFileAtPath(path)
+                    return true
+                }
+                if mods == [.command, .shift] && chars == "c", let entry {
+                    copyMarkdownText(entry.text)
+                    return true
+                }
+                if mods == .command && chars == "d" {
+                    markLauncherEntryRead(entryID)
+                    return true
+                }
+
+            case .meeting:
+                if mods == .command && chars == "." && isMeetingRecording && !isFinalizingMeeting {
+                    toggleMeetingRecording()
+                    return true
+                }
+                if mods == .command && chars == "o" {
+                    openCockpitFromLauncher()
+                    return true
+                }
+                if mods == [.command, .shift] && chars == "p" {
+                    openMeetingPrivacySettings()
+                    return true
+                }
+
+            case .idle:
+                if mods == .command && chars == "." && isMeetingRecording && !isFinalizingMeeting {
+                    toggleMeetingRecording()
+                    return true
+                }
+                // ⌘1–⌘9 quick select
+                if mods == .command, let digit = Int(chars), (1...9).contains(digit) {
+                    triggerQuickSelect(digit: digit)
+                    return true
+                }
+                // ⌘Y or ⌥Space toggles QuickLook for selected local file
+                if (mods == .command && chars == "y") || (mods == .option && keyCode == 49) {
+                    if selectedFileHitURL != nil {
+                        toggleQuickLookForSelection()
+                        return true
+                    }
+                }
+                // ⇧⌘C copies path / calculator result / script path / inline answer
+                if mods == [.command, .shift] && chars == "c" {
+                    if assistantInlineMode == .answered {
+                        copyInlineAssistantAnswer()
+                        return true
+                    }
+                    if let fileURL = selectedFileHitURL {
+                        PasteService.copyText(fileURL.path, monitor: clipboardMonitor)
+                        showTransientStatus("已复制文件路径")
+                        return true
+                    }
+                    if case .calculator(let calc) = selectedLauncherTrayItem {
+                        PasteService.copyText(calc.copyValue, monitor: clipboardMonitor)
+                        showTransientStatus("已复制结果：\(calc.copyValue)")
+                        return true
+                    }
+                    if case .scriptCommand(let ranked) = selectedLauncherTrayItem {
+                        PasteService.copyText(ranked.command.fileURL.path, monitor: clipboardMonitor)
+                        showTransientStatus("已复制脚本路径")
+                        return true
+                    }
+                    if let selected = selectedLauncherItem?.item, !selected.isBuiltIn {
+                        copyLauncherItemPath(selected)
+                        return true
+                    }
+                }
+                // ⌘Q / ⌥⌘Q quit or force quit running app
+                if mods == .command && chars == "q",
+                   let selected = selectedLauncherItem?.item,
+                   !selected.isBuiltIn,
+                   selected.isRunning
+                {
+                    quitLauncherItem(selected, force: false)
+                    return true
+                }
+                if mods == [.command, .option] && chars == "q",
+                   let selected = selectedLauncherItem?.item,
+                   !selected.isBuiltIn,
+                   selected.isRunning
+                {
+                    quitLauncherItem(selected, force: true)
+                    return true
+                }
+            }
+        }
+
+        // Clipboard-specific shortcuts
+        if surfaceMode == .clipboard {
+            if mods == .command && chars == "p" {
+                togglePinSelectedClipboard()
+                return true
+            }
+            if mods == [.command, .shift] && keyCode == UInt16(VirtualKeyCode.delete) {
+                clearUnpinnedClipboard()
+                return true
+            }
+            if keyCode == UInt16(VirtualKeyCode.delete) {
+                if mods == .command || (mods.isEmpty && clipboardQuery.isEmpty) {
+                    deleteSelectedClipboard()
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     // MARK: - Contextual Actions (`⌘K`)
@@ -4339,66 +4716,183 @@ final class CapiAppModel {
     var currentContextualActions: [ContextualAction] {
         switch surfaceMode {
         case .launcher:
-            if isQuickNoteCommand || launcherStageMode != .idle || isAgentComposeIntent {
-                return []
+            if isQuickNoteCommand {
+                return [
+                    ContextualAction(id: "execQuickNote", title: "保存记忆条目", symbolName: "bookmark.fill", shortcut: "↵", isDestructive: false)
+                ]
             }
-            guard let trayItem = selectedLauncherTrayItem else { return [] }
-            switch trayItem {
-            case .calculator:
-                return [
-                    ContextualAction(id: "calcCopy", title: "复制计算结果", symbolName: "doc.on.doc", shortcut: "↵", isDestructive: false),
-                    ContextualAction(id: "calcPaste", title: "粘贴计算结果", symbolName: "doc.on.clipboard", shortcut: "⌘↵", isDestructive: false)
-                ]
-            case .fileHit:
-                return [
-                    ContextualAction(id: "fileOpen", title: "打开文件", symbolName: "arrow.up.right.square", shortcut: "↵", isDestructive: false),
-                    ContextualAction(id: "quicklook", title: "快速预览", symbolName: "eye", shortcut: "⌘Y", isDestructive: false),
-                    ContextualAction(id: "revealFile", title: "在访达中显示", symbolName: "folder", shortcut: "⌘↵", isDestructive: false),
-                    ContextualAction(id: "copyFilePath", title: "复制文件路径", symbolName: "doc.on.doc", shortcut: "⇧⌘C", isDestructive: false)
-                ]
-            case .windowSnap:
-                return [
-                    ContextualAction(id: "winSnap", title: "应用窗口布局", symbolName: "macwindow", shortcut: "↵", isDestructive: false)
-                ]
-            case .quicklink:
-                return [
-                    ContextualAction(id: "quicklinkOpen", title: "打开快捷链接", symbolName: "arrow.up.right.square", shortcut: "↵", isDestructive: false),
-                    ContextualAction(id: "quicklinkCopyURL", title: "复制解析后链接", symbolName: "doc.on.doc", shortcut: "⌘↵", isDestructive: false)
-                ]
-            case .snippet:
-                return [
-                    ContextualAction(id: "snippetPaste", title: "粘贴片段内容", symbolName: "doc.on.clipboard", shortcut: "↵", isDestructive: false),
-                    ContextualAction(id: "snippetCopy", title: "仅复制展开内容", symbolName: "doc.on.doc", shortcut: "⌘↵", isDestructive: false)
-                ]
-            case .scriptCommand:
-                return [
-                    ContextualAction(id: "scriptRun", title: "运行脚本命令", symbolName: "play.fill", shortcut: "↵", isDestructive: false),
-                    ContextualAction(id: "revealScript", title: "在访达中显示脚本", symbolName: "folder", shortcut: "⌘↵", isDestructive: false),
-                    ContextualAction(id: "copyScriptPath", title: "复制脚本路径", symbolName: "doc.on.doc", shortcut: "⇧⌘C", isDestructive: false)
-                ]
-            case .app(let ranked):
-                let item = ranked.item
-                if item.isBuiltIn {
+
+            switch launcherStageMode {
+            case .running(let workerID):
+                var actions: [ContextualAction] = []
+                if activeWorkers.contains(where: { $0.id == workerID }) {
+                    actions.append(ContextualAction(id: "stopWorker", title: "停止后台任务", symbolName: "stop.circle", shortcut: "⌘.", isDestructive: true))
+                }
+                actions.append(ContextualAction(id: "openCockpit", title: "打开助理驾驶舱", symbolName: "rectangle.portrait.and.arrow.right", shortcut: "⌘O", isDestructive: false))
+                actions.append(ContextualAction(id: "backIdle", title: "返回列表", symbolName: "arrow.uturn.backward", shortcut: "Esc", isDestructive: false))
+                return actions
+
+            case .fast:
+                if isStreamingInlineAnswer {
                     return [
-                        ContextualAction(id: "open", title: "打开", symbolName: "arrow.up.right.square", shortcut: "↵", isDestructive: false)
+                        ContextualAction(id: "stopFast", title: "停止流式生成", symbolName: "stop.circle", shortcut: "⌘.", isDestructive: true)
                     ]
                 }
-                var actions: [ContextualAction] = [
-                    ContextualAction(id: "open", title: "打开", symbolName: "arrow.up.right.square", shortcut: "↵", isDestructive: false),
-                    ContextualAction(id: "reveal", title: "在访达中显示", symbolName: "folder", shortcut: "⌘↵", isDestructive: false),
-                    ContextualAction(id: "copyPath", title: "复制路径", symbolName: "doc.on.doc", shortcut: "⇧⌘C", isDestructive: false)
-                ]
-                if item.isRunning {
-                    actions.append(
-                        ContextualAction(id: "quit", title: "退出应用", symbolName: "xmark.circle", shortcut: "⌘Q", isDestructive: true)
-                    )
-                    actions.append(
-                        ContextualAction(id: "forceQuit", title: "强制退出", symbolName: "exclamationmark.octagon", shortcut: "⌥⌘Q", isDestructive: true)
-                    )
+                var actions: [ContextualAction] = []
+                if !assistantAnswerMarkdown.isEmpty {
+                    actions.append(ContextualAction(id: "saveFastMemory", title: "存入永久记忆", symbolName: "bookmark.fill", shortcut: "⌘S", isDestructive: false))
+                    actions.append(ContextualAction(id: "copyFast", title: "复制回答内容", symbolName: "doc.on.doc", shortcut: "⇧⌘C", isDestructive: false))
+                }
+                if !lastFastQuery.isEmpty {
+                    actions.append(ContextualAction(id: "escalateFast", title: "转后台深度排查", symbolName: "desktopcomputer", shortcut: "⌘↵", isDestructive: false))
+                }
+                for (idx, cite) in assistantSourceCitations.prefix(3).enumerated() {
+                    actions.append(ContextualAction(id: "openCitation:\(idx)", title: "打开引用：\(cite.title)", symbolName: "doc.text", shortcut: "⌘\(idx + 1)", isDestructive: false))
                 }
                 return actions
-            default:
-                return []
+
+            case .recall(let entryID):
+                guard let entry = timelineEntries.first(where: { $0.id == entryID }) else { return [] }
+                var actions: [ContextualAction] = []
+                if let pending = firstPendingCockpitAction(for: entry) {
+                    actions.append(ContextualAction(id: "approvePending", title: "允许执行：\(pending.title)", symbolName: "checkmark.circle", shortcut: "⌘↵", isDestructive: pending.isDestructive))
+                    actions.append(ContextualAction(id: "ignorePending", title: "跳过此操作", symbolName: "minus.circle", shortcut: "⌘I", isDestructive: false))
+                    actions.append(ContextualAction(id: "guardrailPending", title: "记住：别碰此项", symbolName: "shield.fill", shortcut: "⌘G", isDestructive: false))
+                }
+                actions.append(ContextualAction(id: "saveRecallMemory", title: "存入永久记忆", symbolName: "bookmark.fill", shortcut: "⌘S", isDestructive: false))
+                if let path = entry.sourceFilePath, !path.isEmpty {
+                    actions.append(ContextualAction(id: "openRecallSource", title: "打开原文文件", symbolName: "doc.text", shortcut: "⌘O", isDestructive: false))
+                } else {
+                    actions.append(ContextualAction(id: "copyRecall", title: "复制内容", symbolName: "doc.on.doc", shortcut: "⇧⌘C", isDestructive: false))
+                }
+                actions.append(ContextualAction(id: "markRead", title: "标记已阅归档", symbolName: "tray.and.arrow.down", shortcut: "⌘D", isDestructive: false))
+                return actions
+
+            case .meeting:
+                var actions: [ContextualAction] = []
+                if !isFinalizingMeeting {
+                    actions.append(
+                        ContextualAction(
+                            id: "toggleMeeting",
+                            title: isMeetingRecording ? "结束并生成纪要" : "重新开始录音",
+                            symbolName: isMeetingRecording ? "stop.circle" : "record.circle",
+                            shortcut: "↵",
+                            isDestructive: isMeetingRecording
+                        )
+                    )
+                }
+                actions.append(ContextualAction(id: "openCockpit", title: "打开助理驾驶舱", symbolName: "rectangle.portrait.and.arrow.right", shortcut: "⌘O", isDestructive: false))
+                if let msg = meetingErrorMessage ?? meetingWarningMessage, !msg.isEmpty {
+                    actions.append(ContextualAction(id: "openPrivacy", title: "打开麦克风隐私设置", symbolName: "mic.slash", shortcut: "⇧⌘P", isDestructive: false))
+                }
+                return actions
+
+            case .idle:
+                if isAgentComposeIntent {
+                    var actions: [ContextualAction] = [
+                        ContextualAction(
+                            id: "toggleRoute",
+                            title: launcherAgentRoute == .background ? "切换为面板快答" : "切换为后台执行",
+                            symbolName: launcherAgentRoute == .background ? "bolt" : "desktopcomputer",
+                            shortcut: "Tab",
+                            isDestructive: false
+                        ),
+                        ContextualAction(
+                            id: "cycleEngine",
+                            title: "切换执行引擎（当前：\(cockpitAgentConfig.selectedHarnessShortName)）",
+                            symbolName: "cpu",
+                            shortcut: "⇧⌘E",
+                            isDestructive: false
+                        ),
+                        ContextualAction(
+                            id: "cycleModel",
+                            title: "切换模型（当前：\(cockpitAgentConfig.compactModelShortLabel)）",
+                            symbolName: "sparkles",
+                            shortcut: "⇧⌘M",
+                            isDestructive: false
+                        ),
+                        ContextualAction(
+                            id: "cycleEffort",
+                            title: "切换思考强度（当前：\(cockpitAgentConfig.effortShortLabel)）",
+                            symbolName: "gauge.medium",
+                            shortcut: "⇧⌘T",
+                            isDestructive: false
+                        )
+                    ]
+                    if !launcherPastedChips.isEmpty {
+                        actions.append(ContextualAction(id: "expandChip", title: "展开已粘贴内容", symbolName: "arrow.up.left.and.arrow.down.right", shortcut: "⌘E", isDestructive: false))
+                        actions.append(ContextualAction(id: "removeChip", title: "移除已粘贴内容", symbolName: "xmark.circle", shortcut: "⌫", isDestructive: false))
+                    }
+                    return actions
+                }
+
+                var actions: [ContextualAction] = []
+                if let trayItem = selectedLauncherTrayItem {
+                    switch trayItem {
+                    case .calculator:
+                        actions = [
+                            ContextualAction(id: "calcCopy", title: "复制计算结果", symbolName: "doc.on.doc", shortcut: "↵", isDestructive: false),
+                            ContextualAction(id: "calcPaste", title: "粘贴计算结果", symbolName: "doc.on.clipboard", shortcut: "⌘↵", isDestructive: false)
+                        ]
+                    case .fileHit:
+                        actions = [
+                            ContextualAction(id: "fileOpen", title: "打开文件", symbolName: "arrow.up.right.square", shortcut: "↵", isDestructive: false),
+                            ContextualAction(id: "quicklook", title: "快速预览", symbolName: "eye", shortcut: "⌘Y", isDestructive: false),
+                            ContextualAction(id: "revealFile", title: "在访达中显示", symbolName: "folder", shortcut: "⌘↵", isDestructive: false),
+                            ContextualAction(id: "copyFilePath", title: "复制文件路径", symbolName: "doc.on.doc", shortcut: "⇧⌘C", isDestructive: false)
+                        ]
+                    case .windowSnap:
+                        actions = [
+                            ContextualAction(id: "winSnap", title: "应用窗口布局", symbolName: "macwindow", shortcut: "↵", isDestructive: false)
+                        ]
+                    case .quicklink:
+                        actions = [
+                            ContextualAction(id: "quicklinkOpen", title: "打开快捷链接", symbolName: "arrow.up.right.square", shortcut: "↵", isDestructive: false),
+                            ContextualAction(id: "quicklinkCopyURL", title: "复制解析后链接", symbolName: "doc.on.doc", shortcut: "⌘↵", isDestructive: false)
+                        ]
+                    case .snippet:
+                        actions = [
+                            ContextualAction(id: "snippetPaste", title: "粘贴片段内容", symbolName: "doc.on.clipboard", shortcut: "↵", isDestructive: false),
+                            ContextualAction(id: "snippetCopy", title: "仅复制展开内容", symbolName: "doc.on.doc", shortcut: "⌘↵", isDestructive: false)
+                        ]
+                    case .scriptCommand:
+                        actions = [
+                            ContextualAction(id: "scriptRun", title: "运行脚本命令", symbolName: "play.fill", shortcut: "↵", isDestructive: false),
+                            ContextualAction(id: "revealScript", title: "在访达中显示脚本", symbolName: "folder", shortcut: "⌘↵", isDestructive: false),
+                            ContextualAction(id: "copyScriptPath", title: "复制脚本路径", symbolName: "doc.on.doc", shortcut: "⇧⌘C", isDestructive: false)
+                        ]
+                    case .app(let ranked):
+                        let item = ranked.item
+                        if item.isBuiltIn {
+                            actions = [
+                                ContextualAction(id: "open", title: "打开", symbolName: "arrow.up.right.square", shortcut: "↵", isDestructive: false)
+                            ]
+                        } else {
+                            actions = [
+                                ContextualAction(id: "open", title: "打开", symbolName: "arrow.up.right.square", shortcut: "↵", isDestructive: false),
+                                ContextualAction(id: "reveal", title: "在访达中显示", symbolName: "folder", shortcut: "⌘↵", isDestructive: false),
+                                ContextualAction(id: "copyPath", title: "复制路径", symbolName: "doc.on.doc", shortcut: "⇧⌘C", isDestructive: false)
+                            ]
+                            if item.isRunning {
+                                actions.append(
+                                    ContextualAction(id: "quit", title: "退出应用", symbolName: "xmark.circle", shortcut: "⌘Q", isDestructive: true)
+                                )
+                                actions.append(
+                                    ContextualAction(id: "forceQuit", title: "强制退出", symbolName: "exclamationmark.octagon", shortcut: "⌥⌘Q", isDestructive: true)
+                                )
+                            }
+                        }
+                    default:
+                        break
+                    }
+                }
+                if isMeetingRecording && !isFinalizingMeeting {
+                    actions.append(ContextualAction(id: "stopLiveMeeting", title: "结束会议录音", symbolName: "stop.circle", shortcut: "⌘.", isDestructive: true))
+                }
+                if (isMeetingRecording || isFinalizingMeeting) && launcherStageMode != .meeting {
+                    actions.append(ContextualAction(id: "viewMeetingStage", title: "查看会议录音状态", symbolName: "waveform", shortcut: "⌃⌘M", isDestructive: false))
+                }
+                return actions
             }
 
         case .clipboard:
@@ -4422,8 +4916,121 @@ final class CapiAppModel {
     func executeContextualAction(_ action: ContextualAction) {
         switch surfaceMode {
         case .launcher:
-            guard let trayItem = selectedLauncherTrayItem else { return }
             isActionsPopoverOpen = false
+
+            // Universal stage, composer, & meeting contextual commands
+            switch action.id {
+            case "execQuickNote":
+                executeQuickNoteCommand()
+                return
+            case "stopWorker":
+                if case .running(let workerID) = launcherStageMode {
+                    stopWorkerFromLauncher(workerID: workerID)
+                }
+                return
+            case "openCockpit":
+                openCockpitFromLauncher()
+                return
+            case "backIdle":
+                returnToLauncherIdleStage()
+                return
+            case "stopFast":
+                stopInlineAssistantAnswer()
+                return
+            case "saveFastMemory":
+                saveAssistantConclusionToMemory(title: lastFastQuery, markdown: assistantAnswerMarkdown)
+                return
+            case "copyFast":
+                copyInlineAssistantAnswer()
+                return
+            case "escalateFast":
+                dispatchPromptToBackgroundFromLauncher(lastFastQuery)
+                return
+            case _ where action.id.hasPrefix("openCitation:"):
+                if let idx = Int(action.id.dropFirst("openCitation:".count)),
+                   assistantSourceCitations.indices.contains(idx)
+                {
+                    openFileAtPath(assistantSourceCitations[idx].filePath)
+                }
+                return
+            case "approvePending", "ignorePending", "guardrailPending":
+                if case .recall(let entryID) = launcherStageMode,
+                   let entry = timelineEntries.first(where: { $0.id == entryID }),
+                   let pending = firstPendingCockpitAction(for: entry)
+                {
+                    let res: CockpitActionResolution = {
+                        switch action.id {
+                        case "approvePending": return .approved
+                        case "ignorePending": return .ignored
+                        default: return .guardrailed
+                        }
+                    }()
+                    resolveLauncherApproval(entryID: entryID, action: pending, resolution: res)
+                }
+                return
+            case "saveRecallMemory":
+                if case .recall(let entryID) = launcherStageMode,
+                   let entry = timelineEntries.first(where: { $0.id == entryID })
+                {
+                    saveAssistantConclusionToMemory(
+                        title: Self.launcherTitle(for: entry, in: timelineEntries),
+                        markdown: entry.text
+                    )
+                }
+                return
+            case "openRecallSource":
+                if case .recall(let entryID) = launcherStageMode,
+                   let path = timelineEntries.first(where: { $0.id == entryID })?.sourceFilePath,
+                   !path.isEmpty
+                {
+                    openFileAtPath(path)
+                }
+                return
+            case "copyRecall":
+                if case .recall(let entryID) = launcherStageMode,
+                   let entry = timelineEntries.first(where: { $0.id == entryID })
+                {
+                    copyMarkdownText(entry.text)
+                }
+                return
+            case "markRead":
+                if case .recall(let entryID) = launcherStageMode {
+                    markLauncherEntryRead(entryID)
+                }
+                return
+            case "toggleMeeting", "stopLiveMeeting":
+                toggleMeetingRecording()
+                return
+            case "openPrivacy":
+                openMeetingPrivacySettings()
+                return
+            case "viewMeetingStage":
+                launcherQuery = ""
+                launcherStageMode = .meeting
+                return
+            case "toggleRoute":
+                handleTab(shiftPressed: false)
+                return
+            case "cycleEngine":
+                cyclePreferredHarness()
+                return
+            case "cycleModel":
+                cyclePreferredModel()
+                return
+            case "cycleEffort":
+                cycleReasoningEffort()
+                return
+            case "expandChip":
+                expandLastLauncherPastedChip()
+                return
+            case "removeChip":
+                _ = removeLastLauncherPastedChip()
+                return
+            default:
+                break
+            }
+
+            guard let trayItem = selectedLauncherTrayItem else { return }
             switch (trayItem, action.id) {
             case (.calculator, "calcCopy"):
                 activateTrayItem(trayItem, commandModifier: false)

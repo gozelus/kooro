@@ -156,6 +156,7 @@ struct LauncherSearchWellView: View {
                 .padding(.top, 3.z(z))
                 .padding(.trailing, 8.z(z))
                 .accessibilityLabel("返回")
+                .capiKeyboardBinding("Esc")
                 .transition(CapiMotion.popTransition(reduceMotion: reduceMotion))
             }
 
@@ -284,6 +285,7 @@ struct LauncherSearchWellView: View {
                 .padding(.top, 2.z(z))
                 .padding(.leading, 6.z(z))
                 .accessibilityLabel(model.isMeetingRecording ? "查看进行中的会议录音" : "查看会议纪要生成进度")
+                .capiKeyboardBinding("⌃⌘M")
                 .transition(CapiMotion.popTransition(reduceMotion: reduceMotion))
             }
 
@@ -323,6 +325,7 @@ struct LauncherSearchWellView: View {
                     .padding(.top, 2.z(z))
                     .padding(.leading, 8.z(z))
                     .accessibilityLabel("打开剪贴板历史")
+                    .capiKeyboardBinding("⇧⌘V")
                     .transition(CapiMotion.popTransition(reduceMotion: reduceMotion))
 
                 case .send:
@@ -384,6 +387,7 @@ struct LauncherSearchWellView: View {
                 .buttonStyle(WellControlButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
                 .fixedSize()
                 .accessibilityLabel("切换执行引擎与模型")
+                .capiKeyboardBinding("⇧⌘E")
 
                 Button {
                     guard !model.isSnapshotMode else { return }
@@ -398,6 +402,7 @@ struct LauncherSearchWellView: View {
                 .buttonStyle(WellControlButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
                 .fixedSize()
                 .accessibilityLabel("调整思考强度")
+                .capiKeyboardBinding("⇧⌘T")
 
                 sendProminentButton(accessibilityLabel: "发送任务")
             }
@@ -421,6 +426,7 @@ struct LauncherSearchWellView: View {
             isSnapshotMode: model.isSnapshotMode
         )
         .accessibilityLabel(accessibilityLabel)
+        .capiKeyboardBinding("↵")
     }
 
     private func spotlightMenuPill(
@@ -532,6 +538,7 @@ struct LauncherSearchWellView: View {
         }
         .buttonStyle(WellControlButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : [.isButton])
+        .capiKeyboardBinding("Tab")
     }
 
     // MARK: - Native AppKit Menu Popups (preserves custom Spotlight pill chrome in live views)
@@ -710,6 +717,7 @@ private struct MascotLeadingAccessoryView: View {
                 mascot.setHovering(hovering)
             }
             .accessibilityLabel("Kooro 形象")
+            .capiKeyboardBinding("Esc")
 
             if mascot.isThinkingPhase {
                 ThinkingDotsView(

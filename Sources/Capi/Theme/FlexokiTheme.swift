@@ -710,4 +710,12 @@ extension View {
             }
         }
     }
+
+    /// Declares the mandatory keyboard shortcut equivalent for an interactive control.
+    /// Verified statically by `UIUXPhilosophyGateTests` and behaviorally by `--verify-uiux-gates`.
+    func capiKeyboardBinding(_ shortcut: String) -> some View {
+        self
+            .help("快捷键：\(shortcut)")
+            .accessibilityHint("快捷键 \(shortcut)")
+    }
 }

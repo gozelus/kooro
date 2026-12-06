@@ -156,6 +156,7 @@ struct ClipboardHistoryView: View {
                 isSnapshotMode: model.isSnapshotMode
             )
             .accessibilityLabel("返回应用启动器")
+            .capiKeyboardBinding("Esc")
 
             SearchTextField(
                 text: $model.clipboardQuery,
@@ -233,6 +234,7 @@ struct ClipboardHistoryView: View {
                     )
                 )
                 .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : [.isButton])
+                .capiKeyboardBinding("Tab")
             }
 
             Spacer(minLength: 8.z(z))
@@ -392,6 +394,7 @@ struct ClipboardHistoryView: View {
                 )
             )
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
+            .capiKeyboardBinding("↑/↓ · ↵")
             .id(entry.id)
             .onContinuousHover(coordinateSpace: .local) { phase in
                 switch phase {
@@ -747,6 +750,7 @@ struct ClipboardHistoryView: View {
                     value: model.isActionsPopoverOpen
                 )
                 .accessibilityLabel("更多剪贴板操作")
+                .capiKeyboardBinding("⌘K")
             }
         }
         .padding(.horizontal, 14.z(z))

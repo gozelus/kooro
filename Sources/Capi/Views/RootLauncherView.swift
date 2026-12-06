@@ -304,6 +304,7 @@ struct RootLauncherView: View {
                 )
             )
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
+            .capiKeyboardBinding("↑/↓ · ↵")
             .id(trayItem.id)
             .onContinuousHover(coordinateSpace: .local) { phase in
                 if case .active = phase,
@@ -551,6 +552,7 @@ struct RootLauncherView: View {
                 increaseContrast: increaseContrast
             )
         )
+        .capiKeyboardBinding("↵")
         .padding(.horizontal, 8.z(z))
         .padding(.bottom, 6.z(z))
     }
@@ -613,6 +615,7 @@ struct RootLauncherView: View {
                 increaseContrast: increaseContrast
             )
         )
+        .capiKeyboardBinding("↵")
         .padding(.horizontal, 8.z(z))
         .padding(.bottom, 6.z(z))
     }
@@ -969,6 +972,7 @@ private struct LauncherTrayRowView: View {
                             reduceMotion: reduceMotion,
                             isSnapshotMode: isSnapshotMode
                         )
+                        .capiKeyboardBinding("⌘.")
                     }
 
                     Text("详情")

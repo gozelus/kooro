@@ -103,15 +103,391 @@ final class UIUXPhilosophyGateTests: XCTestCase {
             }
         }
 
-        let launcherFiles = [try Self.repoRootURL().appendingPathComponent("Sources/Capi/Views/RootLauncherView.swift")]
-            + (try swiftFiles(under: "Sources/Capi/Views/Launcher"))
-        for fileURL in launcherFiles {
-            let content = try String(contentsOf: fileURL, encoding: .utf8)
+        let launcherViewFiles = try swiftFiles(under: "Sources/Capi/Views/Launcher")
+        let interactiveFiles = try [
+            "Sources/Capi/Views/RootLauncherView.swift",
+            "Sources/Capi/Views/ExpandingComposerField.swift",
+            "Sources/Capi/Views/ClipboardHistoryView.swift",
+            "Sources/Capi/Views/ActionsPopoverView.swift",
+            "Sources/Capi/Views/Assistant/MenuBarCockpitView.swift"
+        ].map { try Self.repoRootURL().appendingPathComponent($0) } + launcherViewFiles
+
+        for fileURL in interactiveFiles {
+            let stripped = Self.stripSwiftCommentsPreservingLines(try String(contentsOf: fileURL, encoding: .utf8))
             XCTAssertFalse(
-                content.contains(".onTapGesture"),
+                stripped.contains(".onTapGesture"),
                 "Interactive elements in \(fileURL.lastPathComponent) must use keyboard-accessible Button controls, never .onTapGesture"
             )
+            XCTAssertFalse(
+                stripped.contains("TapGesture("),
+                "Interactive elements in \(fileURL.lastPathComponent) must not use raw TapGesture("
+            )
+            XCTAssertFalse(
+                stripped.contains(".onLongPressGesture"),
+                "Interactive elements in \(fileURL.lastPathComponent) must not hide functionality behind .onLongPressGesture"
+            )
+            XCTAssertFalse(
+                stripped.contains("allowsHitTesting(isHovered") || stripped.contains("allowsHitTesting(hover"),
+                "Interactive elements in \(fileURL.lastPathComponent) must not gate hit-testing on mouse hover"
+            )
         }
+    }
+
+    func testZeroMouseOnlyInteractiveControls() throws {
+        let keyboardSurfacePaths = [
+            "Sources/Capi/Views/Launcher/LauncherSearchWellView.swift",
+            "Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift",
+            "Sources/Capi/Views/ExpandingComposerField.swift",
+            "Sources/Capi/Views/RootLauncherView.swift",
+            "Sources/Capi/Views/ClipboardHistoryView.swift",
+            "Sources/Capi/Views/ActionsPopoverView.swift"
+        ]
+
+        let validKeyTokens = ["↵", "Esc", "Tab", "⌫", "⌘", "⌃", "⌥", "⇧", "↑", "↓"]
+        let bindingArgRegex = try NSRegularExpression(
+            pattern: #"(?:\.capiKeyboardBinding\(|shortcut:\s*)"([^"]+)""#
+        )
+        let stringLiteralRegex = try NSRegularExpression(pattern: #""([^"\\]*(?:\\.[^"\\]*)*)""#)
+        let hoverIfButtonRegex = try NSRegularExpression(
+            pattern: #"if\s+(?:isHovered|hovered)\b[^\{]*\{[^\}]*\bButton\b"#,
+            options: [.dotMatchesLineSeparators]
+        )
+
+        var totalButtonsAudited = 0
+        var totalBindingsChecked = 0
+
+        for relPath in keyboardSurfacePaths {
+            let raw = try readSource(relPath)
+            let stripped = Self.stripSwiftCommentsPreservingLines(raw)
+
+            XCTAssertFalse(
+                stripped.contains("点击"),
+                "Zero Mouse-Only violation: '点击' found in \(relPath); keep copy keyboard-first"
+            )
+
+            let nsStripped = stripped as NSString
+            let fullRange = NSRange(location: 0, length: nsStripped.length)
+            for match in stringLiteralRegex.matches(in: stripped, range: fullRange) {
+                let literal = nsStripped.substring(with: match.range(at: 1))
+                XCTAssertFalse(
+                    literal.contains("Click") || literal.contains("click"),
+                    "Zero Mouse-Only violation: mouse click wording '\(literal)' in \(relPath)"
+                )
+            }
+
+            XCTAssertEqual(
+                hoverIfButtonRegex.numberOfMatches(in: stripped, range: fullRange),
+                0,
+                "Hover-gated Button found in \(relPath); controls must remain keyboard-reachable without mouse hover"
+            )
+
+            let sanitized = Self.blankContextMenuBlocks(in: stripped)
+            let buttons = Self.extractStandaloneButtonsAndModifierChains(in: sanitized)
+            XCTAssertGreaterThan(buttons.count, 0, "Expected at least one Button in \(relPath)")
+
+            for btn in buttons {
+                totalButtonsAudited += 1
+                XCTAssertTrue(
+                    btn.source.contains(".capiKeyboardBinding("),
+                    "Mouse-Only Button at \(relPath):\(btn.line) lacks .capiKeyboardBinding(\"...\") keyboard shortcut contract"
+                )
+            }
+
+            for match in bindingArgRegex.matches(in: stripped, range: fullRange) {
+                let shortcutArg = nsStripped.substring(with: match.range(at: 1))
+                totalBindingsChecked += 1
+                XCTAssertTrue(
+                    validKeyTokens.contains(where: { shortcutArg.contains($0) }),
+                    "Declared shortcut '\(shortcutArg)' in \(relPath) must include a valid keyboard token (\(validKeyTokens.joined(separator: ", ")))"
+                )
+            }
+        }
+
+        XCTAssertGreaterThanOrEqual(
+            totalButtonsAudited,
+            28,
+            "Button AST audit coverage dropped unexpectedly (\(totalButtonsAudited) < 28)"
+        )
+        XCTAssertGreaterThanOrEqual(
+            totalBindingsChecked,
+            28,
+            "Keyboard binding coverage dropped unexpectedly (\(totalBindingsChecked) < 28)"
+        )
+
+        let modelSource = try readSource("Sources/Capi/State/CapiAppModel.swift")
+        XCTAssertTrue(
+            modelSource.contains("func handlePanelKeyCommand("),
+            "CapiAppModel must centralize keyboard shortcuts in handlePanelKeyCommand(...)"
+        )
+        for requiredCase in ["toggleRoute", "cycleEngine", "cycleModel", "cycleEffort", "stopWorker", "approvePending", "ignorePending", "guardrailPending", "saveRecallMemory", "markRead", "openPrivacy"] {
+            XCTAssertTrue(
+                modelSource.contains("\"\(requiredCase)\""),
+                "Universal ⌘K contextual action '\(requiredCase)' missing from CapiAppModel.swift"
+            )
+        }
+    }
+
+    // MARK: - Swift AST / Balanced-Brace Scanner Helpers
+
+    private static func stripSwiftCommentsPreservingLines(_ source: String) -> String {
+        let chars = Array(source)
+        var out = chars
+        var i = 0
+        while i < chars.count {
+            if chars[i] == "\"" {
+                if i + 2 < chars.count && chars[i + 1] == "\"" && chars[i + 2] == "\"" {
+                    i += 3
+                    while i < chars.count {
+                        if chars[i] == "\\" {
+                            i += min(2, chars.count - i)
+                            continue
+                        }
+                        if i + 2 < chars.count && chars[i] == "\"" && chars[i + 1] == "\"" && chars[i + 2] == "\"" {
+                            i += 3
+                            break
+                        }
+                        i += 1
+                    }
+                    continue
+                } else {
+                    i += 1
+                    while i < chars.count {
+                        if chars[i] == "\\" {
+                            i += min(2, chars.count - i)
+                            continue
+                        }
+                        let ch = chars[i]
+                        i += 1
+                        if ch == "\"" || ch == "\n" {
+                            break
+                        }
+                    }
+                    continue
+                }
+            }
+            if i + 1 < chars.count && chars[i] == "/" && chars[i + 1] == "/" {
+                while i < chars.count && chars[i] != "\n" {
+                    out[i] = " "
+                    i += 1
+                }
+                continue
+            }
+            if i + 1 < chars.count && chars[i] == "/" && chars[i + 1] == "*" {
+                out[i] = " "
+                out[i + 1] = " "
+                i += 2
+                var depth = 1
+                while i < chars.count && depth > 0 {
+                    if i + 1 < chars.count && chars[i] == "/" && chars[i + 1] == "*" {
+                        depth += 1
+                        out[i] = " "
+                        out[i + 1] = " "
+                        i += 2
+                    } else if i + 1 < chars.count && chars[i] == "*" && chars[i + 1] == "/" {
+                        depth -= 1
+                        out[i] = " "
+                        out[i + 1] = " "
+                        i += 2
+                    } else {
+                        if chars[i] != "\n" {
+                            out[i] = " "
+                        }
+                        i += 1
+                    }
+                }
+                continue
+            }
+            i += 1
+        }
+        return String(out)
+    }
+
+    private static func skipQuotedString(in chars: [Character], from start: Int) -> Int {
+        var i = start
+        if i + 2 < chars.count && chars[i + 1] == "\"" && chars[i + 2] == "\"" {
+            i += 3
+            while i < chars.count {
+                if chars[i] == "\\" {
+                    i += min(2, chars.count - i)
+                    continue
+                }
+                if i + 2 < chars.count && chars[i] == "\"" && chars[i + 1] == "\"" && chars[i + 2] == "\"" {
+                    return i + 3
+                }
+                i += 1
+            }
+            return i
+        }
+        i += 1
+        while i < chars.count {
+            if chars[i] == "\\" {
+                i += min(2, chars.count - i)
+                continue
+            }
+            let ch = chars[i]
+            i += 1
+            if ch == "\"" || ch == "\n" {
+                break
+            }
+        }
+        return i
+    }
+
+    private static func skipBalanced(in chars: [Character], from openIdx: Int, open: Character, close: Character) -> Int {
+        guard openIdx < chars.count, chars[openIdx] == open else { return openIdx }
+        var depth = 0
+        var i = openIdx
+        while i < chars.count {
+            let ch = chars[i]
+            if ch == "\"" {
+                i = skipQuotedString(in: chars, from: i)
+                continue
+            }
+            if ch == open {
+                depth += 1
+            } else if ch == close {
+                depth -= 1
+                if depth == 0 {
+                    return i + 1
+                }
+            }
+            i += 1
+        }
+        return i
+    }
+
+    private static func blankContextMenuBlocks(in source: String) -> String {
+        var chars = Array(source)
+        let contextNeedle = Array(".contextMenu")
+        let helperNeedle = Array("contextMenuButtons")
+
+        func blankBraceAfterMatch(needle: [Character], from idx: Int) -> Int? {
+            guard idx + needle.count <= chars.count else { return nil }
+            for k in 0..<needle.count where chars[idx + k] != needle[k] {
+                return nil
+            }
+            var j = idx + needle.count
+            while j < chars.count && (chars[j].isWhitespace) { j += 1 }
+            if j < chars.count && chars[j] == "(" {
+                j = skipBalanced(in: chars, from: j, open: "(", close: ")")
+                while j < chars.count && (chars[j].isWhitespace) { j += 1 }
+                if j + 1 < chars.count && chars[j] == "-" && chars[j + 1] == ">" {
+                    while j < chars.count && chars[j] != "{" { j += 1 }
+                }
+            }
+            guard j < chars.count && chars[j] == "{" else { return nil }
+            let end = skipBalanced(in: chars, from: j, open: "{", close: "}")
+            for p in idx..<end where chars[p] != "\n" {
+                chars[p] = " "
+            }
+            return end
+        }
+
+        var i = 0
+        while i < chars.count {
+            if chars[i] == "\"" {
+                i = skipQuotedString(in: chars, from: i)
+                continue
+            }
+            if let end = blankBraceAfterMatch(needle: contextNeedle, from: i) {
+                i = end
+                continue
+            }
+            if chars[i] == "c", let end = blankBraceAfterMatch(needle: helperNeedle, from: i) {
+                i = end
+                continue
+            }
+            i += 1
+        }
+        return String(chars)
+    }
+
+    private static func extractStandaloneButtonsAndModifierChains(in source: String) -> [(line: Int, source: String)] {
+        let chars = Array(source)
+        let token = Array("Button")
+        var results: [(Int, String)] = []
+
+        func isIdentChar(_ ch: Character) -> Bool {
+            ch.isLetter || ch.isNumber || ch == "_"
+        }
+
+        var currentLine = 1
+        var i = 0
+        while i < chars.count {
+            if chars[i] == "\"" {
+                let end = skipQuotedString(in: chars, from: i)
+                for p in i..<end where chars[p] == "\n" { currentLine += 1 }
+                i = end
+                continue
+            }
+            if chars[i] == "B",
+               i + token.count <= chars.count,
+               (0..<token.count).allSatisfy({ chars[i + $0] == token[$0] })
+            {
+                let prevOk = (i == 0) || (!isIdentChar(chars[i - 1]) && chars[i - 1] != ".")
+                var j = i + token.count
+                while j < chars.count && (chars[j] == " " || chars[j] == "\t" || chars[j] == "\n") {
+                    j += 1
+                }
+                let nextIsCall = j < chars.count && (chars[j] == "(" || chars[j] == "{")
+                if prevOk && nextIsCall {
+                    var cursor = j
+                    if cursor < chars.count && chars[cursor] == "(" {
+                        cursor = skipBalanced(in: chars, from: cursor, open: "(", close: ")")
+                    }
+                    // Consume primary trailing closure + labelled closures (`label: { ... }`)
+                    while true {
+                        var peek = cursor
+                        while peek < chars.count && chars[peek].isWhitespace { peek += 1 }
+                        if peek < chars.count && chars[peek] == "{" {
+                            cursor = skipBalanced(in: chars, from: peek, open: "{", close: "}")
+                            continue
+                        }
+                        if peek < chars.count && isIdentChar(chars[peek]) {
+                            var labelEnd = peek
+                            while labelEnd < chars.count && isIdentChar(chars[labelEnd]) { labelEnd += 1 }
+                            if labelEnd < chars.count && chars[labelEnd] == ":" {
+                                var bracePeek = labelEnd + 1
+                                while bracePeek < chars.count && chars[bracePeek].isWhitespace { bracePeek += 1 }
+                                if bracePeek < chars.count && chars[bracePeek] == "{" {
+                                    cursor = skipBalanced(in: chars, from: bracePeek, open: "{", close: "}")
+                                    continue
+                                }
+                            }
+                        }
+                        break
+                    }
+                    // Consume chained `.modifier(...)` / `.modifier { ... }`
+                    while true {
+                        var peek = cursor
+                        while peek < chars.count && chars[peek].isWhitespace { peek += 1 }
+                        guard peek < chars.count && chars[peek] == "." else { break }
+                        var nameEnd = peek + 1
+                        while nameEnd < chars.count && isIdentChar(chars[nameEnd]) { nameEnd += 1 }
+                        guard nameEnd > peek + 1 else { break }
+                        cursor = nameEnd
+                        while cursor < chars.count && (chars[cursor] == " " || chars[cursor] == "\t") { cursor += 1 }
+                        if cursor < chars.count && chars[cursor] == "(" {
+                            cursor = skipBalanced(in: chars, from: cursor, open: "(", close: ")")
+                        }
+                        var bracePeek = cursor
+                        while bracePeek < chars.count && (chars[bracePeek] == " " || chars[bracePeek] == "\t") { bracePeek += 1 }
+                        if bracePeek < chars.count && chars[bracePeek] == "{" {
+                            cursor = skipBalanced(in: chars, from: bracePeek, open: "{", close: "}")
+                        }
+                    }
+
+                    results.append((currentLine, String(chars[i..<cursor])))
+                    for p in i..<cursor where chars[p] == "\n" { currentLine += 1 }
+                    i = cursor
+                    continue
+                }
+            }
+
+            if chars[i] == "\n" { currentLine += 1 }
+            i += 1
+        }
+        return results
     }
 
     // MARK: - Gate U-3: Zero Outer Floating Black Border Contract

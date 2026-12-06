@@ -110,8 +110,8 @@ private struct SmartPastedChipView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(ChipActionButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: isSnapshotMode))
-            .help("点击展开编辑原文")
             .accessibilityLabel("展开已粘贴内容")
+            .capiKeyboardBinding("⌘E")
 
             Button(action: onRemove) {
                 Image(systemName: "xmark")
@@ -122,6 +122,7 @@ private struct SmartPastedChipView: View {
             }
             .buttonStyle(ChipActionButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: isSnapshotMode))
             .accessibilityLabel("移除已粘贴内容")
+            .capiKeyboardBinding("⌫")
         }
         .padding(.leading, 8.z(z))
         .padding(.trailing, 3.z(z))
