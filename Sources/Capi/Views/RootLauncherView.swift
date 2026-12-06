@@ -281,6 +281,7 @@ struct RootLauncherView: View {
                     trayItem: trayItem,
                     shortcutDigit: shortcutDigit,
                     clipboardShortcutLabel: model.preferences.clipboardHotkey.compactLabel,
+                    windowSnapHotkeys: model.preferences.windowSnapHotkeys,
                     isSelected: isSelected,
                     isSnapshotMode: model.isSnapshotMode,
                     reduceMotion: reduceMotion,
@@ -744,6 +745,7 @@ private struct LauncherTrayRowView: View {
     let trayItem: LauncherTrayItem
     let shortcutDigit: Int?
     let clipboardShortcutLabel: String
+    let windowSnapHotkeys: [String: HotkeyBinding]
     let isSelected: Bool
     let isSnapshotMode: Bool
     let reduceMotion: Bool
@@ -1096,12 +1098,20 @@ private struct LauncherTrayRowView: View {
     }
 
     private func calculatorRow(_ calc: CalculatorResult) -> some View {
-        HStack(spacing: 11.z(z)) {
-            symbolSquareBadge(
-                systemName: "equal",
-                tint: surface.ink2,
-                fill: surface.pillBg
-            )
+        let iconSize = 24.z(z).rounded()
+        return HStack(spacing: 11.z(z)) {
+            if let calcIcon = AppIconCache.shared.iconForSystemApp(bundlePath: "/System/Applications/Calculator.app") {
+                Image(nsImage: calcIcon)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: iconSize, height: iconSize)
+            } else {
+                symbolSquareBadge(
+                    systemName: "equal",
+                    tint: surface.ink2,
+                    fill: surface.pillBg
+                )
+            }
 
             VStack(alignment: .leading, spacing: 1.z(z)) {
                 HStack(spacing: 6.z(z)) {
@@ -1241,6 +1251,15 @@ private struct LauncherTrayRowView: View {
             .layoutPriority(1)
 
             Spacer(minLength: 8.z(z))
+
+            if let configured = windowSnapHotkeys[ranked.action.rawValue], !configured.isDisabled {
+                KeycapBadge(
+                    text: configured.compactLabel,
+                    palette: palette,
+                    surface: surface,
+                    emphasized: true
+                )
+            }
 
             if let shortcutDigit {
                 KeycapBadge(text: "⌘\(shortcutDigit)", palette: palette, surface: surface)
@@ -1397,6 +1416,11 @@ private struct LauncherTrayRowView: View {
                             .font(.system(size: 12.z(z)))
                     }
                     .frame(width: iconSide, height: iconSide)
+                } else if let terminalIcon = AppIconCache.shared.iconForSystemApp(bundlePath: "/System/Applications/Utilities/Terminal.app") {
+                    Image(nsImage: terminalIcon)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: iconSide, height: iconSide)
                 } else {
                     symbolSquareBadge(
                         systemName: "terminal",
@@ -1520,22 +1544,7 @@ private struct LauncherTrayRowView: View {
                         .interpolation(.high)
                         .frame(width: iconSize, height: iconSize)
                 } else if let command = item.builtInCommand {
-                    let symbolInfo: (name: String, tint: Color, fill: Color) = {
-                        if command == .toggleMeeting {
-                            if isMeetingRecording {
-                                return ("stop.circle.fill", surface.ink2, surface.pillBg)
-                            }
-                            if isFinalizingMeeting {
-                                return ("waveform", surface.accentSky, surface.pillBg)
-                            }
-                        }
-                        return (command.symbolName, surface.ink2, surface.pillBg)
-                    }()
-                    symbolSquareBadge(
-                        systemName: symbolInfo.name,
-                        tint: symbolInfo.tint,
-                        fill: symbolInfo.fill
-                    )
+                    builtInSquircleIcon(for: command)
                 }
             }
 
@@ -1550,6 +1559,42 @@ private struct LauncherTrayRowView: View {
                     .offset(x: 1.5.z(z), y: 1.5.z(z))
                     .accessibilityHidden(true)
             }
+        }
+        .frame(width: iconSize, height: iconSize)
+    }
+
+    private func builtInSquircleIcon(for command: BuiltInCommand) -> some View {
+        let iconSize = 24.z(z).rounded()
+        let baseColor: Color = {
+            switch command {
+            case .clipboardHistory: return .blue
+            case .windowManagement: return .indigo
+            case .toggleMeeting: return .red
+            case .openCockpit: return .purple
+            case .settings: return .gray
+            }
+        }()
+        let symbolName: String = {
+            if command == .toggleMeeting && isMeetingRecording {
+                return "stop.circle.fill"
+            }
+            return command.symbolName
+        }()
+
+        return ZStack {
+            RoundedRectangle(cornerRadius: CapiRadius.iconTile.z(z), style: .continuous)
+                .fill(baseColor.gradient)
+                .overlay {
+                    if increaseContrast {
+                        RoundedRectangle(cornerRadius: CapiRadius.iconTile.z(z), style: .continuous)
+                            .strokeBorder(surface.pillBorderHC, lineWidth: 1)
+                    }
+                }
+            Image(systemName: symbolName)
+                .font(.system(size: 12.z(z), weight: .semibold))
+                .foregroundStyle(Color.white)
+                .contentTransition(.symbolEffect(.replace))
+                .accessibilityHidden(true)
         }
         .frame(width: iconSize, height: iconSize)
     }

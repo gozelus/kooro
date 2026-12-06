@@ -183,7 +183,29 @@ final class UIUXPhilosophyGateTests: XCTestCase {
 
             let sanitized = Self.blankContextMenuBlocks(in: stripped)
             let buttons = Self.extractStandaloneButtonsAndModifierChains(in: sanitized)
-            XCTAssertGreaterThan(buttons.count, 0, "Expected at least one Button in \(relPath)")
+
+            if relPath == "Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift" {
+                XCTAssertEqual(
+                    buttons.count,
+                    0,
+                    "LauncherStageDetailViews.swift must have 0 standalone Buttons; replace mouse-guiding stage pills with passive StageKeycapFooterBar hints"
+                )
+            } else {
+                XCTAssertGreaterThan(buttons.count, 0, "Expected at least one Button in \(relPath)")
+            }
+
+            if relPath == "Sources/Capi/Views/Launcher/LauncherSearchWellView.swift"
+                || relPath == "Sources/Capi/Views/ClipboardHistoryView.swift"
+            {
+                XCTAssertFalse(
+                    stripped.contains("\"chevron.left\""),
+                    "Mouse-guiding chevron.left back button is forbidden in \(relPath); use Esc passive keycap hint"
+                )
+                XCTAssertFalse(
+                    stripped.contains("\"arrow.left\""),
+                    "Mouse-guiding arrow.left back button is forbidden in \(relPath); use Esc passive keycap hint"
+                )
+            }
 
             for btn in buttons {
                 totalButtonsAudited += 1
@@ -205,13 +227,13 @@ final class UIUXPhilosophyGateTests: XCTestCase {
 
         XCTAssertGreaterThanOrEqual(
             totalButtonsAudited,
-            28,
-            "Button AST audit coverage dropped unexpectedly (\(totalButtonsAudited) < 28)"
+            15,
+            "Button AST audit coverage dropped unexpectedly (\(totalButtonsAudited) < 15)"
         )
         XCTAssertGreaterThanOrEqual(
             totalBindingsChecked,
-            28,
-            "Keyboard binding coverage dropped unexpectedly (\(totalBindingsChecked) < 28)"
+            15,
+            "Keyboard binding coverage dropped unexpectedly (\(totalBindingsChecked) < 15)"
         )
 
         let modelSource = try readSource("Sources/Capi/State/CapiAppModel.swift")

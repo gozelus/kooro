@@ -463,13 +463,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hotkeyManager.configure(
             launcher: prefs.launcherHotkey,
             clipboard: prefs.clipboardHotkey,
+            windowSnapHotkeys: prefs.windowSnapHotkeys,
             onLauncher: { [weak self] in
                 self?.togglePanel(mode: .launcher)
             },
             onClipboard: { [weak self] in
                 self?.togglePanel(mode: .clipboard)
+            },
+            onWindowSnap: { [weak self] action in
+                self?.handleGlobalWindowSnap(action)
             }
         )
+    }
+
+    private func handleGlobalWindowSnap(_ action: WindowSnapAction) {
+        let isPanelOpen = panel?.isEffectivelyVisible == true
+        let targetApp: NSRunningApplication? = isPanelOpen ? model.previousFrontmostApp : nil
+        model.performGlobalWindowSnap(action, targetApp: targetApp, showStatusToast: isPanelOpen)
     }
 
     // MARK: - Titanium Smoked/Frosted Glass Notification HUD

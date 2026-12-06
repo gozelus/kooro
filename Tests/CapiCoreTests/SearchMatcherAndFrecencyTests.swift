@@ -190,8 +190,9 @@ final class SearchMatcherAndFrecencyTests: XCTestCase {
         XCTAssertNotNil(SearchMatcher.match(query: "fs", item: larkItem))
         XCTAssertNotNil(SearchMatcher.match(query: "lark", item: larkItem))
 
-        // Built-in commands are present (v0.1 + v0.2)
+        // Built-in commands are present (v0.1 + v0.2 + window management)
         XCTAssertTrue(items.contains { $0.builtInCommand == .clipboardHistory })
+        XCTAssertTrue(items.contains { $0.builtInCommand == .windowManagement })
         XCTAssertTrue(items.contains { $0.builtInCommand == .toggleMeeting })
         XCTAssertTrue(items.contains { $0.builtInCommand == .openCockpit })
         XCTAssertTrue(items.contains { $0.builtInCommand == .settings })
@@ -220,6 +221,17 @@ final class SearchMatcherAndFrecencyTests: XCTestCase {
                 "Expected '\(query)' to match .openCockpit"
             )
         }
+
+        // Window Management matches Chinese, Pinyin, and English aliases (without fuzzy false-positives like "ww")
+        let windowCmd = try XCTUnwrap(builtIns.first { $0.builtInCommand == .windowManagement })
+        XCTAssertEqual(windowCmd.displayName, "窗口管理")
+        for query in ["窗口管理", "分屏", "窗口贴靠", "ckgl", "fp", "Window Management", "Window Snap"] {
+            XCTAssertNotNil(
+                SearchMatcher.match(query: query, item: windowCmd),
+                "Expected '\(query)' to match .windowManagement"
+            )
+        }
+        XCTAssertNil(SearchMatcher.match(query: "ww", item: windowCmd))
     }
 
     func testAppScannerParsesInfoPlistLoctableAndAlternateHanPinyin() throws {

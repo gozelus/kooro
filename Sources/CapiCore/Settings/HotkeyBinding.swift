@@ -191,15 +191,24 @@ public struct HotkeyModifiers: OptionSet, Codable, Hashable, Sendable {
 /// macOS virtual key code lookup table (ANSI hardware key codes -> human-readable symbols/names).
 public enum VirtualKeyCode {
     public static let a: UInt32 = 0
+    public static let d: UInt32 = 2
+    public static let f: UInt32 = 3
+    public static let g: UInt32 = 5
     public static let c: UInt32 = 8
     public static let v: UInt32 = 9
-    public static let k: UInt32 = 40
+    public static let e: UInt32 = 14
+    public static let t: UInt32 = 17
     public static let p: UInt32 = 35
     public static let returnKey: UInt32 = 36
+    public static let k: UInt32 = 40
     public static let tab: UInt32 = 48
     public static let space: UInt32 = 49
     public static let delete: UInt32 = 51
     public static let escape: UInt32 = 53
+    public static let leftArrow: UInt32 = 123
+    public static let rightArrow: UInt32 = 124
+    public static let downArrow: UInt32 = 125
+    public static let upArrow: UInt32 = 126
 
     private static let keyNames: [UInt32: String] = [
         // Letters

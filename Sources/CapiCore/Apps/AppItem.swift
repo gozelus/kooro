@@ -3,6 +3,7 @@ import Foundation
 /// Built-in Capi commands surfaced directly in the launcher alongside macOS applications.
 public enum BuiltInCommand: String, CaseIterable, Codable, Hashable, Sendable {
     case clipboardHistory = "capi.builtin.clipboard-history"
+    case windowManagement = "capi.builtin.window-management"
     case toggleMeeting = "capi.builtin.toggle-meeting"
     case openCockpit = "capi.builtin.open-cockpit"
     case settings = "capi.builtin.settings"
@@ -11,6 +12,8 @@ public enum BuiltInCommand: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .clipboardHistory:
             return "剪贴板历史"
+        case .windowManagement:
+            return "窗口管理"
         case .toggleMeeting:
             return "开始/结束会议录音"
         case .openCockpit:
@@ -24,6 +27,8 @@ public enum BuiltInCommand: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .clipboardHistory:
             return ["Clipboard History", "Clipboard", "Pasteboard", "剪贴板"]
+        case .windowManagement:
+            return ["Window Management", "Window Snap", "分屏", "窗口贴靠", "平铺窗口", "ckgl", "fp"]
         case .toggleMeeting:
             return ["记会", "会议录音", "开始记会", "结束记会", "Meeting Recorder"]
         case .openCockpit:
@@ -36,13 +41,15 @@ public enum BuiltInCommand: String, CaseIterable, Codable, Hashable, Sendable {
     public var symbolName: String {
         switch self {
         case .clipboardHistory:
-            return "doc.on.clipboard"
+            return "doc.on.clipboard.fill"
+        case .windowManagement:
+            return "macwindow.on.rectangle"
         case .toggleMeeting:
-            return "record.circle"
+            return "waveform"
         case .openCockpit:
-            return "rectangle.3.group"
+            return "sparkles"
         case .settings:
-            return "gearshape"
+            return "gearshape.fill"
         }
     }
 }
@@ -170,7 +177,8 @@ public extension SearchMatcher {
             displayName: item.displayName,
             alternateNames: item.alternateNames,
             pinyinIndex: item.pinyinIndex,
-            alternatePinyinIndices: item.alternatePinyinIndices
+            alternatePinyinIndices: item.alternatePinyinIndices,
+            allowFuzzy: !item.isBuiltIn
         )
     }
 

@@ -43,18 +43,68 @@ private func stageCardStroke(_ stroke: Color, zoom z: CGFloat) -> some View {
     #endif
 }
 
-private struct StagePillButtonStyle: ButtonStyle {
-    let reduceMotion: Bool
-    let isSnapshotMode: Bool
+private struct StageKeycapHint: Identifiable {
+    let id: String
+    let keycap: String
+    let label: String
+    var emphasized: Bool = false
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.80 : 1.0)
-            .scaleEffect(configuration.isPressed && !reduceMotion && !isSnapshotMode ? 0.97 : 1.0)
-            .animation(
-                CapiMotion.glide(reduceMotion: reduceMotion, isSnapshot: isSnapshotMode),
-                value: configuration.isPressed
+    init(_ keycap: String, _ label: String, emphasized: Bool = false) {
+        self.id = "\(keycap):\(label)"
+        self.keycap = keycap
+        self.label = label
+        self.emphasized = emphasized
+    }
+}
+
+/// Passive, non-clickable bottom keyboard-shortcut legend for detail stages.
+/// Reinforces keyboard-first muscle memory without visually inviting mouse clicks.
+private struct StageKeycapFooterBar: View {
+    let hints: [StageKeycapHint]
+    let surface: LauncherSurfacePalette
+    let increaseContrast: Bool
+    @Environment(\.capiZoom) private var z
+
+    private var palette: FlexokiPalette {
+        surface.isDark ? .dark : .light
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(increaseContrast ? surface.hairlineHC : surface.hairline)
+                .frame(height: 1)
+                .padding(.bottom, 7.z(z))
+
+            HStack(spacing: 10.z(z)) {
+                ForEach(hints) { hint in
+                    hintItem(hint)
+                }
+
+                Spacer(minLength: 6.z(z))
+
+                hintItem(StageKeycapHint("Esc", "返回"))
+                hintItem(StageKeycapHint("⌘K", "更多"))
+            }
+            .padding(.horizontal, 4.z(z))
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func hintItem(_ hint: StageKeycapHint) -> some View {
+        HStack(spacing: 4.z(z)) {
+            KeycapBadge(
+                text: hint.keycap,
+                palette: palette,
+                surface: surface,
+                emphasized: hint.emphasized
             )
+            Text(hint.label)
+                .font(.system(size: 11.z(z), weight: .medium))
+                .foregroundStyle(hint.emphasized ? surface.ink : surface.ink2)
+                .lineLimit(1)
+        }
     }
 }
 
@@ -159,30 +209,26 @@ struct LauncherRunningStageView: View {
 
                 Spacer(minLength: 8.z(z))
 
-                HStack(spacing: 6.z(z)) {
-                    headPill(
-                        title: "↗ 驾驶舱",
-                        shortcut: "⌘O",
-                        resolvedSurface: resolvedSurface,
-                        increaseContrast: increaseContrast
-                    ) {
-                        model.openCockpitFromLauncher()
+                Text(isStopped ? "已停止" : "运行中")
+                    .font(.system(size: 11.z(z), weight: .medium))
+                    .foregroundStyle(isStopped ? resolvedSurface.ink3 : resolvedSurface.accentSky)
+                    .padding(.horizontal, 9.z(z))
+                    .frame(height: 22.z(z))
+                    .background {
+                        Capsule()
+                            .fill(resolvedSurface.pillBg)
                     }
-
-                    headPill(
-                        title: isStopped ? "已停止" : "停止",
-                        isDisabled: isStopped,
-                        shortcut: "⌘.",
-                        resolvedSurface: resolvedSurface,
-                        increaseContrast: increaseContrast
-                    ) {
-                        model.stopWorkerFromLauncher(workerID: workerID)
+                    .overlay {
+                        if increaseContrast {
+                            Capsule()
+                                .strokeBorder(resolvedSurface.pillBorderHC, lineWidth: 1)
+                        }
                     }
+                    .allowsHitTesting(false)
                     .animation(
                         CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
                         value: isStopped
                     )
-                }
             }
             .padding(.horizontal, 4.z(z))
 
@@ -333,6 +379,17 @@ struct LauncherRunningStageView: View {
                     value: notes.map(\.id)
                 )
             }
+
+            StageKeycapFooterBar(
+                hints: isStopped
+                    ? [StageKeycapHint("⌘O", "驾驶舱")]
+                    : [
+                        StageKeycapHint("⌘.", "停止"),
+                        StageKeycapHint("⌘O", "驾驶舱")
+                    ],
+                surface: resolvedSurface,
+                increaseContrast: increaseContrast
+            )
         }
         .padding(.horizontal, 8.z(z))
         .padding(.top, 6.z(z))
@@ -405,39 +462,6 @@ struct LauncherRunningStageView: View {
                 .allowsHitTesting(false)
         }
     }
-
-    private func headPill(
-        title: String,
-        isDisabled: Bool = false,
-        shortcut: String,
-        resolvedSurface: LauncherSurfacePalette,
-        increaseContrast: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11.z(z), weight: .medium))
-                .foregroundStyle(isDisabled ? resolvedSurface.ink3 : resolvedSurface.ink)
-                .contentTransition(.opacity)
-                .padding(.horizontal, 10.z(z))
-                .frame(height: 25.z(z))
-                .background {
-                    Capsule()
-                        .fill(resolvedSurface.pillBg)
-                }
-                .overlay {
-                    Capsule()
-                        .strokeBorder(
-                            increaseContrast ? resolvedSurface.pillBorderHC : resolvedSurface.pillBorder,
-                            lineWidth: 1
-                        )
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(StagePillButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
-        .capiKeyboardBinding(shortcut)
-        .disabled(isDisabled)
-    }
 }
 
 // MARK: - Stage 3: Inline Fast Answer View
@@ -466,6 +490,12 @@ struct LauncherFastStageView: View {
             if isAnswering {
                 shimmerSkeleton(resolvedSurface: resolvedSurface)
                     .transition(.opacity)
+
+                StageKeycapFooterBar(
+                    hints: [StageKeycapHint("⌘.", "停止")],
+                    surface: resolvedSurface,
+                    increaseContrast: increaseContrast
+                )
             } else {
                 settledContent(resolvedSurface: resolvedSurface, increaseContrast: increaseContrast)
                     .transition(.opacity)
@@ -573,61 +603,6 @@ struct LauncherFastStageView: View {
                 )
 
                 Spacer(minLength: 8.z(z))
-
-                HStack(spacing: 6.z(z)) {
-                    if model.isStreamingInlineAnswer {
-                        pillButton(
-                            title: "停止",
-                            shortcut: "⌘.",
-                            resolvedSurface: resolvedSurface,
-                            increaseContrast: increaseContrast
-                        ) {
-                            model.stopInlineAssistantAnswer()
-                        }
-                        .transition(.opacity)
-                    } else {
-                        if !model.assistantAnswerMarkdown.isEmpty {
-                            pillButton(
-                                title: "存入记忆",
-                                shortcut: "⌘S",
-                                resolvedSurface: resolvedSurface,
-                                increaseContrast: increaseContrast
-                            ) {
-                                model.saveAssistantConclusionToMemory(
-                                    title: model.lastFastQuery,
-                                    markdown: model.assistantAnswerMarkdown
-                                )
-                            }
-                            .transition(.opacity)
-
-                            pillButton(
-                                title: "复制",
-                                shortcut: "⇧⌘C",
-                                resolvedSurface: resolvedSurface,
-                                increaseContrast: increaseContrast
-                            ) {
-                                model.copyInlineAssistantAnswer()
-                            }
-                            .transition(.opacity)
-                        }
-
-                        if !model.lastFastQuery.isEmpty {
-                            pillButton(
-                                title: "转后台 ⌘↵",
-                                shortcut: "⌘↵",
-                                resolvedSurface: resolvedSurface,
-                                increaseContrast: increaseContrast
-                            ) {
-                                model.dispatchPromptToBackgroundFromLauncher(model.lastFastQuery)
-                            }
-                            .transition(.opacity)
-                        }
-                    }
-                }
-                .animation(
-                    CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-                    value: model.isStreamingInlineAnswer
-                )
             }
             .padding(.horizontal, 4.z(z))
 
@@ -673,47 +648,52 @@ struct LauncherFastStageView: View {
             )
 
             if !model.assistantSourceCitations.isEmpty {
+                let citationPalette: FlexokiPalette = resolvedSurface.isDark ? .dark : .light
                 HStack(spacing: 6.z(z)) {
                     ForEach(Array(model.assistantSourceCitations.prefix(3).enumerated()), id: \.element.id) { idx, citation in
-                        Button {
-                            model.openFileAtPath(citation.filePath)
-                        } label: {
-                            HStack(spacing: 5.z(z)) {
-                                Image(systemName: "doc.text")
-                                    .font(.system(size: 10.z(z), weight: .medium))
-                                    .foregroundStyle(resolvedSurface.ink2)
-                                    .accessibilityHidden(true)
-                                Text(citation.title)
-                                    .font(.system(size: 11.z(z), weight: .medium))
-                                    .foregroundStyle(resolvedSurface.ink)
-                                    .lineLimit(1)
-                                Text(citation.dateLabel)
-                                    .font(.system(size: 10.z(z), weight: .regular, design: .monospaced))
-                                    .monospacedDigit()
-                                    .foregroundStyle(resolvedSurface.ink2)
-                            }
-                            .padding(.horizontal, 8.z(z))
-                            .frame(height: 22.z(z))
-                            .background {
-                                Capsule()
-                                    .fill(resolvedSurface.pillBg)
-                            }
-                            .overlay {
-                                Capsule()
-                                    .strokeBorder(
-                                        increaseContrast ? resolvedSurface.pillBorderHC : resolvedSurface.pillBorder,
-                                        lineWidth: 1
-                                    )
-                            }
-                            .contentShape(Capsule())
+                        HStack(spacing: 5.z(z)) {
+                            KeycapBadge(
+                                text: "⌘\(idx + 1)",
+                                palette: citationPalette,
+                                surface: resolvedSurface
+                            )
+                            Image(systemName: "doc.text")
+                                .font(.system(size: 10.z(z), weight: .medium))
+                                .foregroundStyle(resolvedSurface.ink2)
+                                .accessibilityHidden(true)
+                            Text(citation.title)
+                                .font(.system(size: 11.z(z), weight: .medium))
+                                .foregroundStyle(resolvedSurface.ink)
+                                .lineLimit(1)
+                            Text(citation.dateLabel)
+                                .font(.system(size: 10.z(z), weight: .regular, design: .monospaced))
+                                .monospacedDigit()
+                                .foregroundStyle(resolvedSurface.ink2)
                         }
-                        .buttonStyle(StagePillButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
-                        .capiKeyboardBinding("⌘\(idx + 1)")
+                        .padding(.horizontal, 7.z(z))
+                        .frame(height: 24.z(z))
+                        .background {
+                            Capsule()
+                                .fill(resolvedSurface.pillBg)
+                        }
+                        .overlay {
+                            if increaseContrast {
+                                Capsule()
+                                    .strokeBorder(resolvedSurface.pillBorderHC, lineWidth: 1)
+                            }
+                        }
+                        .allowsHitTesting(false)
                     }
                     Spacer(minLength: 0)
                 }
                 .transition(.opacity)
             }
+
+            StageKeycapFooterBar(
+                hints: fastStageFooterHints,
+                surface: resolvedSurface,
+                increaseContrast: increaseContrast
+            )
         }
         .animation(
             CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
@@ -721,34 +701,19 @@ struct LauncherFastStageView: View {
         )
     }
 
-    private func pillButton(
-        title: String,
-        shortcut: String,
-        resolvedSurface: LauncherSurfacePalette,
-        increaseContrast: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11.z(z), weight: .medium))
-                .foregroundStyle(resolvedSurface.ink)
-                .padding(.horizontal, 10.z(z))
-                .frame(height: 25.z(z))
-                .background {
-                    Capsule()
-                        .fill(resolvedSurface.pillBg)
-                }
-                .overlay {
-                    Capsule()
-                        .strokeBorder(
-                            increaseContrast ? resolvedSurface.pillBorderHC : resolvedSurface.pillBorder,
-                            lineWidth: 1
-                        )
-                }
-                .contentShape(Capsule())
+    private var fastStageFooterHints: [StageKeycapHint] {
+        if model.isStreamingInlineAnswer {
+            return [StageKeycapHint("⌘.", "停止")]
         }
-        .buttonStyle(StagePillButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
-        .capiKeyboardBinding(shortcut)
+        var hints: [StageKeycapHint] = []
+        if !model.assistantAnswerMarkdown.isEmpty {
+            hints.append(StageKeycapHint("⌘S", "存入记忆"))
+            hints.append(StageKeycapHint("⇧⌘C", "复制"))
+        }
+        if !model.lastFastQuery.isEmpty {
+            hints.append(StageKeycapHint("⌘↵", "转后台"))
+        }
+        return hints
     }
 }
 
@@ -777,14 +742,24 @@ struct LauncherRecallStageView: View {
 
         VStack(alignment: .leading, spacing: 10.z(z)) {
             if let entry {
-                recallHeader(entry, resolvedSurface: resolvedSurface, increaseContrast: increaseContrast)
+                recallHeader(entry, resolvedSurface: resolvedSurface)
                 recallBody(entry, resolvedSurface: resolvedSurface)
                 approvalReceiptList(entry, resolvedSurface: resolvedSurface, increaseContrast: increaseContrast)
+                StageKeycapFooterBar(
+                    hints: recallFooterHints(for: entry),
+                    surface: resolvedSurface,
+                    increaseContrast: increaseContrast
+                )
             } else {
                 Text("记录已归档")
                     .font(.system(size: 12.5.z(z), weight: .medium))
                     .foregroundStyle(resolvedSurface.ink2)
                     .padding(.vertical, 8.z(z))
+                StageKeycapFooterBar(
+                    hints: [],
+                    surface: resolvedSurface,
+                    increaseContrast: increaseContrast
+                )
             }
         }
         .padding(.horizontal, 8.z(z))
@@ -792,10 +767,28 @@ struct LauncherRecallStageView: View {
         .padding(.bottom, 6.z(z))
     }
 
+    private func recallFooterHints(for entry: TimelineEntry) -> [StageKeycapHint] {
+        if model.firstPendingCockpitAction(for: entry) != nil {
+            return [
+                StageKeycapHint("⌘↵", "允许", emphasized: true),
+                StageKeycapHint("⌘I", "跳过"),
+                StageKeycapHint("⌘G", "禁区"),
+                StageKeycapHint("⌘S", "存记忆")
+            ]
+        }
+        var hints: [StageKeycapHint] = [StageKeycapHint("⌘S", "存入记忆")]
+        if let path = entry.sourceFilePath, !path.isEmpty {
+            hints.append(StageKeycapHint("⌘O", "原文"))
+        } else {
+            hints.append(StageKeycapHint("⇧⌘C", "复制"))
+        }
+        hints.append(StageKeycapHint("⌘D", "已阅"))
+        return hints
+    }
+
     private func recallHeader(
         _ entry: TimelineEntry,
-        resolvedSurface: LauncherSurfacePalette,
-        increaseContrast: Bool
+        resolvedSurface: LauncherSurfacePalette
     ) -> some View {
         let title = CapiAppModel.launcherTitle(for: entry, in: model.timelineEntries)
 
@@ -812,46 +805,6 @@ struct LauncherRecallStageView: View {
             }
 
             Spacer(minLength: 8.z(z))
-
-            HStack(spacing: 6.z(z)) {
-                recallHeadPill(
-                    title: "存入记忆",
-                    shortcut: "⌘S",
-                    resolvedSurface: resolvedSurface,
-                    increaseContrast: increaseContrast
-                ) {
-                    model.saveAssistantConclusionToMemory(title: title, markdown: entry.text)
-                }
-
-                if let path = entry.sourceFilePath, !path.isEmpty {
-                    recallHeadPill(
-                        title: "↗ 原文",
-                        shortcut: "⌘O",
-                        resolvedSurface: resolvedSurface,
-                        increaseContrast: increaseContrast
-                    ) {
-                        model.openFileAtPath(path)
-                    }
-                } else {
-                    recallHeadPill(
-                        title: "复制",
-                        shortcut: "⇧⌘C",
-                        resolvedSurface: resolvedSurface,
-                        increaseContrast: increaseContrast
-                    ) {
-                        model.copyMarkdownText(entry.text)
-                    }
-                }
-
-                recallHeadPill(
-                    title: "已阅",
-                    shortcut: "⌘D",
-                    resolvedSurface: resolvedSurface,
-                    increaseContrast: increaseContrast
-                ) {
-                    model.markLauncherEntryRead(entry.id)
-                }
-            }
         }
         .padding(.horizontal, 4.z(z))
     }
@@ -879,23 +832,6 @@ struct LauncherRecallStageView: View {
         if !entry.proposedActions.isEmpty {
             ForEach(entry.proposedActions.prefix(2)) { proposed in
                 let rawResolution = entry.actionResolutions[proposed.id] ?? .pending
-                let mappedResolution: CockpitActionResolution = {
-                    switch rawResolution {
-                    case .pending: return .pending
-                    case .approved: return .approved
-                    case .ignored: return .ignored
-                    case .guardrailed: return .guardrailed
-                    }
-                }()
-                let cockpitAction = CockpitProposedAction(
-                    id: proposed.id.uuidString,
-                    title: proposed.title,
-                    command: proposed.command,
-                    targetEntity: proposed.targetEntity,
-                    isDestructive: proposed.isDestructive,
-                    resolution: mappedResolution,
-                    resolutionNote: entry.actionNotes[proposed.id]
-                )
 
                 VStack(spacing: 0) {
                     Rectangle()
@@ -921,76 +857,26 @@ struct LauncherRecallStageView: View {
 
                         Spacer(minLength: 8.z(z))
 
-                        Group {
-                            if rawResolution == .pending {
-                                HStack(spacing: 6.z(z)) {
-                                    Button("允许") {
-                                        model.resolveLauncherApproval(
-                                            entryID: entry.id,
-                                            action: cockpitAction,
-                                            resolution: .approved
-                                        )
-                                    }
-                                    .capiGlassPillButton(
-                                        prominent: true,
-                                        shape: .capsule,
-                                        tintKind: proposed.isDestructive ? .destructive : .accent,
-                                        reduceMotion: reduceMotion,
-                                        isSnapshotMode: model.isSnapshotMode
-                                    )
-                                    .capiKeyboardBinding("⌘↵")
-
-                                    recallHeadPill(
-                                        title: "跳过",
-                                        shortcut: "⌘I",
-                                        resolvedSurface: resolvedSurface,
-                                        increaseContrast: increaseContrast
-                                    ) {
-                                        model.resolveLauncherApproval(
-                                            entryID: entry.id,
-                                            action: cockpitAction,
-                                            resolution: .ignored
-                                        )
-                                    }
-
-                                    recallHeadPill(
-                                        title: "别碰此项",
-                                        shortcut: "⌘G",
-                                        resolvedSurface: resolvedSurface,
-                                        increaseContrast: increaseContrast
-                                    ) {
-                                        model.resolveLauncherApproval(
-                                            entryID: entry.id,
-                                            action: cockpitAction,
-                                            resolution: .guardrailed
-                                        )
-                                    }
-                                }
-                                .transition(CapiMotion.popTransition(reduceMotion: reduceMotion))
-                            } else {
-                                Text(resolutionBadgeLabel(rawResolution))
-                                    .font(.system(size: 11.z(z), weight: .medium))
-                                    .foregroundStyle(resolvedSurface.ink2)
-                                    .padding(.horizontal, 9.z(z))
-                                    .frame(height: 22.z(z))
-                                    .background {
-                                        Capsule()
-                                            .fill(resolvedSurface.pillBg)
-                                    }
-                                    .overlay {
-                                        Capsule()
-                                            .strokeBorder(
-                                                increaseContrast ? resolvedSurface.pillBorderHC : resolvedSurface.pillBorder,
-                                                lineWidth: 1
-                                            )
-                                    }
-                                    .transition(CapiMotion.popTransition(reduceMotion: reduceMotion))
+                        Text(resolutionBadgeLabel(rawResolution))
+                            .font(.system(size: 11.z(z), weight: .medium))
+                            .foregroundStyle(rawResolution == .pending ? resolvedSurface.accentAmber : resolvedSurface.ink2)
+                            .padding(.horizontal, 9.z(z))
+                            .frame(height: 22.z(z))
+                            .background {
+                                Capsule()
+                                    .fill(resolvedSurface.pillBg)
                             }
-                        }
-                        .animation(
-                            CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-                            value: rawResolution
-                        )
+                            .overlay {
+                                if increaseContrast {
+                                    Capsule()
+                                        .strokeBorder(resolvedSurface.pillBorderHC, lineWidth: 1)
+                                }
+                            }
+                            .allowsHitTesting(false)
+                            .animation(
+                                CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+                                value: rawResolution
+                            )
                     }
                     .animation(
                         CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
@@ -1050,36 +936,6 @@ struct LauncherRecallStageView: View {
         case .ignored: return "已跳过"
         case .guardrailed: return "GUARDRAILS"
         }
-    }
-
-    private func recallHeadPill(
-        title: String,
-        shortcut: String,
-        resolvedSurface: LauncherSurfacePalette,
-        increaseContrast: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11.z(z), weight: .medium))
-                .foregroundStyle(resolvedSurface.ink)
-                .padding(.horizontal, 10.z(z))
-                .frame(height: 25.z(z))
-                .background {
-                    Capsule()
-                        .fill(resolvedSurface.pillBg)
-                }
-                .overlay {
-                    Capsule()
-                        .strokeBorder(
-                            increaseContrast ? resolvedSurface.pillBorderHC : resolvedSurface.pillBorder,
-                            lineWidth: 1
-                        )
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(StagePillButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
-        .capiKeyboardBinding(shortcut)
     }
 }
 
@@ -1302,63 +1158,30 @@ struct LauncherMeetingStageView: View {
 
                 Spacer(minLength: 8.z(z))
 
-                HStack(spacing: 6.z(z)) {
-                    Button {
-                        model.openCockpitFromLauncher()
-                    } label: {
-                        Text("↗ 驾驶舱")
-                            .font(.system(size: 11.z(z), weight: .medium))
-                            .foregroundStyle(resolvedSurface.ink)
-                            .padding(.horizontal, 10.z(z))
-                            .frame(height: 25.z(z))
-                            .background {
-                                Capsule()
-                                    .fill(resolvedSurface.pillBg)
-                            }
-                            .overlay {
-                                Capsule()
-                                    .strokeBorder(
-                                        increaseContrast ? resolvedSurface.pillBorderHC : resolvedSurface.pillBorder,
-                                        lineWidth: 1
-                                    )
-                            }
-                            .contentShape(Capsule())
+                Text(model.isFinalizingMeeting ? "整理中" : (model.isMeetingRecording ? "录制中" : "未启动"))
+                    .font(.system(size: 11.z(z), weight: .medium))
+                    .foregroundStyle(
+                        model.isFinalizingMeeting
+                            ? resolvedSurface.accentSky
+                            : (model.isMeetingRecording ? resolvedSurface.accentDanger : resolvedSurface.accentAmber)
+                    )
+                    .padding(.horizontal, 9.z(z))
+                    .frame(height: 22.z(z))
+                    .background {
+                        Capsule()
+                            .fill(resolvedSurface.pillBg)
                     }
-                    .buttonStyle(StagePillButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
-                    .capiKeyboardBinding("⌘O")
-
-                    if model.isMeetingRecording && !model.isFinalizingMeeting {
-                        Button("结束并生成纪要 ↵", role: .destructive) {
-                            model.toggleMeetingRecording()
+                    .overlay {
+                        if increaseContrast {
+                            Capsule()
+                                .strokeBorder(resolvedSurface.pillBorderHC, lineWidth: 1)
                         }
-                        .capiGlassPillButton(
-                            prominent: true,
-                            shape: .capsule,
-                            tintKind: .destructive,
-                            reduceMotion: reduceMotion,
-                            isSnapshotMode: model.isSnapshotMode
-                        )
-                        .capiKeyboardBinding("↵")
-                        .transition(CapiMotion.popTransition(reduceMotion: reduceMotion))
-                    } else if !model.isFinalizingMeeting {
-                        Button("重新开始") {
-                            model.toggleMeetingRecording()
-                        }
-                        .capiGlassPillButton(
-                            prominent: true,
-                            shape: .capsule,
-                            tintKind: .accent,
-                            reduceMotion: reduceMotion,
-                            isSnapshotMode: model.isSnapshotMode
-                        )
-                        .capiKeyboardBinding("↵")
-                        .transition(CapiMotion.popTransition(reduceMotion: reduceMotion))
                     }
-                }
-                .animation(
-                    CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-                    value: model.isMeetingRecording
-                )
+                    .allowsHitTesting(false)
+                    .animation(
+                        CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+                        value: model.isMeetingRecording
+                    )
             }
             .padding(.horizontal, 4.z(z))
 
@@ -1409,26 +1232,6 @@ struct LauncherMeetingStageView: View {
                         .lineLimit(2)
 
                     Spacer(minLength: 6.z(z))
-
-                    Button("隐私设置") {
-                        model.openMeetingPrivacySettings()
-                    }
-                    .font(.system(size: 10.5.z(z), weight: .medium))
-                    .buttonStyle(StagePillButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
-                    .capiKeyboardBinding("⇧⌘P")
-                    .foregroundStyle(resolvedSurface.accentSky)
-                    .padding(.horizontal, 8.z(z))
-                    .frame(height: 22.z(z))
-                    .background {
-                        Capsule()
-                            .fill(resolvedSurface.pillBg)
-                    }
-                    .overlay {
-                        if increaseContrast {
-                            Capsule()
-                                .strokeBorder(resolvedSurface.pillBorderHC, lineWidth: 1)
-                        }
-                    }
                 }
                 .padding(.horizontal, 10.z(z))
                 .padding(.vertical, 8.z(z))
@@ -1481,6 +1284,12 @@ struct LauncherMeetingStageView: View {
                 }
                 .transition(CapiMotion.revealTransition(reduceMotion: reduceMotion))
             }
+
+            StageKeycapFooterBar(
+                hints: meetingStageFooterHints,
+                surface: resolvedSurface,
+                increaseContrast: increaseContrast
+            )
         }
         .padding(.horizontal, 8.z(z))
         .padding(.top, 6.z(z))
@@ -1489,6 +1298,20 @@ struct LauncherMeetingStageView: View {
             CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
             value: meetingBannerKey
         )
+    }
+
+    private var meetingStageFooterHints: [StageKeycapHint] {
+        var hints: [StageKeycapHint] = []
+        if model.isMeetingRecording && !model.isFinalizingMeeting {
+            hints.append(StageKeycapHint("↵", "结束纪要", emphasized: true))
+        } else if !model.isFinalizingMeeting {
+            hints.append(StageKeycapHint("↵", "重试", emphasized: true))
+        }
+        hints.append(StageKeycapHint("⌘O", "驾驶舱"))
+        if let msg = model.meetingErrorMessage ?? model.meetingWarningMessage, !msg.isEmpty {
+            hints.append(StageKeycapHint("⇧⌘P", "隐私设置"))
+        }
+        return hints
     }
 
     private func meetingMetricCard(

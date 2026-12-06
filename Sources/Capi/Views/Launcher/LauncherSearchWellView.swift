@@ -133,42 +133,12 @@ struct LauncherSearchWellView: View {
             : placeholderText
 
         return HStack(alignment: .top, spacing: 0) {
-            if isInDetailStage {
-                Button {
-                    model.returnToLauncherIdleStage()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 11.z(z), weight: .semibold))
-                        .foregroundStyle(resolvedSurface.ink2)
-                        .frame(width: 24.z(z), height: 24.z(z))
-                        .background {
-                            Circle()
-                                .fill(resolvedSurface.pillBg)
-                        }
-                        .overlay {
-                            if increaseContrast {
-                                Circle()
-                                    .strokeBorder(resolvedSurface.pillBorderHC, lineWidth: 1)
-                            }
-                        }
-                }
-                .buttonStyle(WellControlButtonStyle(reduceMotion: reduceMotion, isSnapshotMode: model.isSnapshotMode))
-                .padding(.top, 3.z(z))
-                .padding(.trailing, 8.z(z))
-                .accessibilityLabel("返回")
-                .capiKeyboardBinding("Esc")
-                .transition(CapiMotion.popTransition(reduceMotion: reduceMotion))
-            }
-
             MascotLeadingAccessoryView(
                 mascot: model.mascot,
-                isInDetailStage: isInDetailStage,
                 isSnapshotMode: model.isSnapshotMode,
                 reduceMotion: reduceMotion,
                 surface: resolvedSurface
-            ) {
-                model.returnToLauncherIdleStage()
-            }
+            )
 
             VStack(alignment: .leading, spacing: 6.z(z)) {
                 if !model.launcherPastedChips.isEmpty {
@@ -343,10 +313,6 @@ struct LauncherSearchWellView: View {
                 value: trailingWellAction
             )
         }
-        .animation(
-            CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-            value: isInDetailStage
-        )
         .animation(
             CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
             value: shouldShowWellMeetingPill
@@ -679,33 +645,21 @@ private struct WellControlButtonStyle: ButtonStyle {
 /// `LauncherSearchWellView` or trigger `SearchTextField.updateNSView` during active typing / IME composition.
 private struct MascotLeadingAccessoryView: View {
     let mascot: MascotController
-    let isInDetailStage: Bool
     let isSnapshotMode: Bool
     let reduceMotion: Bool
     let surface: LauncherSurfacePalette
-    let onReturnIdle: () -> Void
     @Environment(\.capiZoom) private var z
 
     var body: some View {
         HStack(spacing: 0) {
-            Button {
-                if isInDetailStage {
-                    onReturnIdle()
-                } else {
-                    mascot.impulse(hopVy: -48, squash: 0.85, roll: -0.14, happyMs: 1100)
-                }
-            } label: {
-                ZStack {
-                    TitaniumMascotView(
-                        size: 36,
-                        radius: 12.8,
-                        rig: mascot.rig
-                    )
-                }
-                .frame(width: 30.z(z).rounded(), height: 30.z(z).rounded())
-                .contentShape(Rectangle())
+            ZStack {
+                TitaniumMascotView(
+                    size: 36,
+                    radius: 12.8,
+                    rig: mascot.rig
+                )
             }
-            .buttonStyle(.plain)
+            .frame(width: 30.z(z).rounded(), height: 30.z(z).rounded())
             .shadow(
                 color: surface.isDark ? .black.opacity(0.26) : Color(hex: 0x121614, alpha: 0.18),
                 radius: (surface.isDark ? 3.0 : 2.0).z(z),
@@ -716,8 +670,8 @@ private struct MascotLeadingAccessoryView: View {
             .onHover { hovering in
                 mascot.setHovering(hovering)
             }
+            .allowsHitTesting(false)
             .accessibilityLabel("Kooro 形象")
-            .capiKeyboardBinding("Esc")
 
             if mascot.isThinkingPhase {
                 ThinkingDotsView(
