@@ -192,10 +192,13 @@ struct CapiPanelRootView: View {
     }
 
     private func launcherStatusToast(message: String, scale: CGFloat) -> some View {
-        HStack(spacing: 6.z(scale)) {
-            Image(systemName: "checkmark.circle.fill")
+        let isWarning = model.statusToastStyle == .warning
+        let iconName = isWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
+        let iconColor = isWarning ? launcherSurface.accentAmber : launcherSurface.accentGreen
+        return HStack(spacing: 6.z(scale)) {
+            Image(systemName: iconName)
                 .font(.system(size: 11.5.z(scale), weight: .semibold))
-                .foregroundStyle(launcherSurface.accentGreen)
+                .foregroundStyle(iconColor)
                 .accessibilityHidden(true)
 
             Text(message)

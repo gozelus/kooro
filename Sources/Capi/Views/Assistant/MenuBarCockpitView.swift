@@ -304,7 +304,7 @@ struct MenuBarCockpitView: View {
                 shape: .capsule
             )
         )
-        .help("切换 Kooro 大脑引擎、模型与思考强度（换引擎不断流）")
+        .help("切换 Kooro 大脑引擎、模型与思考强度")
         .accessibilityLabel("切换大脑引擎：\(label)")
     }
 
@@ -511,15 +511,9 @@ struct MenuBarCockpitView: View {
         let modelColumns = [GridItem(.adaptive(minimum: 96.z(z)), spacing: 5.z(z))]
 
         return VStack(alignment: .leading, spacing: 9.z(z)) {
-            HStack(spacing: 6.z(z)) {
-                Text("Kooro 大脑切换")
-                    .font(.system(size: 11.5.z(z), weight: .semibold))
-                    .foregroundStyle(resolvedInk)
-
-                Spacer(minLength: 4.z(z))
-
-                compactTag("\(config.permissionModeLabel) · 换引擎不断流")
-            }
+            Text("Kooro 大脑切换")
+                .font(.system(size: 11.5.z(z), weight: .semibold))
+                .foregroundStyle(resolvedInk)
 
             VStack(alignment: .leading, spacing: 4.z(z)) {
                 HStack(spacing: 6.z(z)) {
@@ -1390,12 +1384,6 @@ struct MenuBarCockpitView: View {
                 .foregroundStyle(resolvedInk2)
                 .lineSpacing(3.5.z(z))
                 .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 6.z(z)) {
-                compactTag("Auto 权限")
-                compactTag("跨引擎不断流")
-                compactTag("本地记忆")
-            }
         }
         .padding(12.z(z))
         .frame(maxWidth: .infinity, alignment: .leading)

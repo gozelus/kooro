@@ -478,6 +478,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func handleGlobalWindowSnap(_ action: WindowSnapAction) {
         let isPanelOpen = panel?.isEffectivelyVisible == true
+        if isPanelOpen {
+            model.isActionsPopoverOpen = false
+            if let selectedBundleID = model.selectedRunningAppBundleIdentifierForWindowSnap {
+                model.snapRunningApp(bundleIdentifier: selectedBundleID, action: action)
+                return
+            }
+        }
         let targetApp: NSRunningApplication? = isPanelOpen ? model.previousFrontmostApp : nil
         model.performGlobalWindowSnap(action, targetApp: targetApp, showStatusToast: isPanelOpen)
     }
@@ -759,27 +766,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let statusItem else { return }
         let menu = NSMenu()
 
-        let launcherLabel = model.preferences.launcherHotkey.isDisabled
-            ? "打开搜索"
-            : "打开搜索 (\(model.preferences.launcherHotkey.compactLabel))"
-        let openLauncher = NSMenuItem(title: launcherLabel, action: #selector(menuShowLauncher), keyEquivalent: "")
+        let openLauncher = NSMenuItem(title: "打开搜索", action: #selector(menuShowLauncher), keyEquivalent: "")
         openLauncher.target = self
+        applyMenuShortcut(model.preferences.launcherHotkey, to: openLauncher)
         menu.addItem(openLauncher)
 
         let meetingTitle = model.isMeetingRecording
             ? "结束记会 (\(CockpitDurationFormatter.format(seconds: model.currentMeetingElapsedSeconds)))"
             : "开始记会"
-        let meetingItem = NSMenuItem(title: meetingTitle, action: #selector(menuToggleMeeting), keyEquivalent: "")
+        let meetingItem = NSMenuItem(title: meetingTitle, action: #selector(menuToggleMeeting), keyEquivalent: "m")
+        meetingItem.keyEquivalentModifierMask = [.control, .command]
         meetingItem.target = self
         meetingItem.isEnabled = !model.isFinalizingMeeting
         menu.addItem(meetingItem)
 
-        let clipboardLabel = model.preferences.clipboardHotkey.isDisabled
-            ? "剪贴板历史"
-            : "剪贴板历史 (\(model.preferences.clipboardHotkey.compactLabel))"
-        let openClipboard = NSMenuItem(title: clipboardLabel, action: #selector(menuShowClipboard), keyEquivalent: "")
+        let openClipboard = NSMenuItem(title: "剪贴板历史", action: #selector(menuShowClipboard), keyEquivalent: "")
         openClipboard.target = self
+        applyMenuShortcut(model.preferences.clipboardHotkey, to: openClipboard)
         menu.addItem(openClipboard)
+
+        let windowSnapMenuItem = NSMenuItem(title: "窗口分屏", action: nil, keyEquivalent: "")
+        let windowSnapSubmenu = NSMenu(title: "窗口分屏")
+        let menuSnapActions: [WindowSnapAction] = [
+            .leftHalf,
+            .rightHalf,
+            .topHalf,
+            .bottomHalf,
+            .maximize,
+            .almostMaximize,
+            .center,
+            .leftThird,
+            .centerThird,
+            .rightThird,
+            .nextDisplay,
+            .restorePrevious
+        ]
+        for snapAction in menuSnapActions {
+            let snapItem = NSMenuItem(
+                title: snapAction.displayName,
+                action: #selector(menuPerformWindowSnap(_:)),
+                keyEquivalent: ""
+            )
+            snapItem.target = self
+            snapItem.representedObject = snapAction.rawValue
+            applyMenuShortcut(model.effectiveWindowSnapBinding(for: snapAction), to: snapItem)
+            windowSnapSubmenu.addItem(snapItem)
+        }
+        windowSnapMenuItem.submenu = windowSnapSubmenu
+        menu.addItem(windowSnapMenuItem)
 
         menu.addItem(.separator())
 
@@ -811,6 +845,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
+    }
+
+    private func applyMenuShortcut(_ binding: HotkeyBinding, to item: NSMenuItem) {
+        switch binding {
+        case .disabled:
+            item.keyEquivalent = ""
+            item.keyEquivalentModifierMask = []
+        case .doubleModifier(let key):
+            item.keyEquivalent = ""
+            item.keyEquivalentModifierMask = []
+            if !item.title.contains(key.compactLabel) {
+                item.title = "\(item.title) (\(key.compactLabel))"
+            }
+        case .keyChord(let keyCode, let modifiers):
+            var mask: NSEvent.ModifierFlags = []
+            if modifiers.contains(.control) { mask.insert(.control) }
+            if modifiers.contains(.option) { mask.insert(.option) }
+            if modifiers.contains(.shift) { mask.insert(.shift) }
+            if modifiers.contains(.command) { mask.insert(.command) }
+
+            let keyEquivalent: String = {
+                switch keyCode {
+                case VirtualKeyCode.returnKey: return "\r"
+                case VirtualKeyCode.tab: return "\t"
+                case VirtualKeyCode.space: return " "
+                case VirtualKeyCode.delete: return String(UnicodeScalar(NSBackspaceCharacter)!)
+                case VirtualKeyCode.escape: return "\u{1b}"
+                case VirtualKeyCode.leftArrow: return String(UnicodeScalar(NSLeftArrowFunctionKey)!)
+                case VirtualKeyCode.rightArrow: return String(UnicodeScalar(NSRightArrowFunctionKey)!)
+                case VirtualKeyCode.downArrow: return String(UnicodeScalar(NSDownArrowFunctionKey)!)
+                case VirtualKeyCode.upArrow: return String(UnicodeScalar(NSUpArrowFunctionKey)!)
+                default:
+                    let raw = VirtualKeyCode.displayName(for: keyCode)
+                    return raw.count == 1 ? raw.lowercased() : ""
+                }
+            }()
+
+            if keyEquivalent.isEmpty {
+                item.keyEquivalent = ""
+                item.keyEquivalentModifierMask = []
+                item.title = "\(item.title) (\(binding.compactLabel))"
+            } else {
+                item.keyEquivalent = keyEquivalent
+                item.keyEquivalentModifierMask = mask
+            }
+        }
+    }
+
+    @objc private func menuPerformWindowSnap(_ sender: NSMenuItem) {
+        guard let rawValue = sender.representedObject as? String,
+              let action = WindowSnapAction(rawValue: rawValue)
+        else {
+            return
+        }
+        model.performGlobalWindowSnap(action, targetApp: model.previousFrontmostApp, showStatusToast: false)
     }
 
     @objc private func menuShowLauncher() {

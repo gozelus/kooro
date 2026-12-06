@@ -89,7 +89,12 @@ final class UIUXPhilosophyGateTests: XCTestCase {
             "点击附带",
             "点击此处",
             "Click to attach",
-            "请用鼠标"
+            "请用鼠标",
+            "随查随到",
+            "跨引擎不断流",
+            "换引擎不断流",
+            "100% 本地",
+            "毫秒检索"
         ]
         for dir in ["Sources/Capi/Views", "Sources/Capi/State"] {
             for fileURL in try swiftFiles(under: dir) {
@@ -247,6 +252,19 @@ final class UIUXPhilosophyGateTests: XCTestCase {
                 "Universal ⌘K contextual action '\(requiredCase)' missing from CapiAppModel.swift"
             )
         }
+
+        // Every ContextualAction in ⌘K menu MUST declare a non-empty keyboard shortcut badge.
+        let emptyContextualShortcutRegex = try NSRegularExpression(
+            pattern: #"ContextualAction\([^\)]*shortcut:\s*"""#,
+            options: [.dotMatchesLineSeparators]
+        )
+        let modelStripped = Self.stripSwiftCommentsPreservingLines(modelSource)
+        let modelRange = NSRange(location: 0, length: (modelStripped as NSString).length)
+        XCTAssertEqual(
+            emptyContextualShortcutRegex.numberOfMatches(in: modelStripped, range: modelRange),
+            0,
+            "Found ContextualAction with empty literal shortcut:\"\"; every ⌘K item must advertise a keyboard shortcut"
+        )
     }
 
     // MARK: - Swift AST / Balanced-Brace Scanner Helpers

@@ -46,6 +46,10 @@ struct ClipboardHistoryView: View {
     private var accentColor: Color { resolvedSurface?.accentSky ?? resolvedPalette.accent }
     private var linkColor: Color { resolvedSurface?.accentSky ?? resolvedPalette.link }
     private var runningColor: Color { resolvedSurface?.accentGreen ?? resolvedPalette.running }
+    private var warningColor: Color { resolvedSurface?.accentAmber ?? resolvedPalette.pinned }
+    private var toastStatusColor: Color {
+        model.statusToastStyle == .warning ? warningColor : runningColor
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -667,7 +671,7 @@ struct ClipboardHistoryView: View {
         HStack(spacing: 12.z(z)) {
             HStack(spacing: 7.z(z)) {
                 Circle()
-                    .fill(model.statusMessage != nil ? runningColor : accentColor)
+                    .fill(model.statusMessage != nil ? toastStatusColor : accentColor)
                     .frame(width: 7.z(z), height: 7.z(z))
                     .accessibilityHidden(true)
 
@@ -675,7 +679,7 @@ struct ClipboardHistoryView: View {
                     if let status = model.statusMessage {
                         Text(status)
                             .font(.system(size: 11.5.z(z), weight: .medium))
-                            .foregroundStyle(runningColor)
+                            .foregroundStyle(toastStatusColor)
                             .id(status)
                             .transition(CapiMotion.revealTransition(reduceMotion: reduceMotion, edge: .bottom))
                     } else {

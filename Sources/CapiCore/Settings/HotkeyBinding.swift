@@ -198,9 +198,13 @@ public enum VirtualKeyCode {
     public static let v: UInt32 = 9
     public static let e: UInt32 = 14
     public static let t: UInt32 = 17
+    public static let u: UInt32 = 32
+    public static let i: UInt32 = 34
     public static let p: UInt32 = 35
     public static let returnKey: UInt32 = 36
+    public static let j: UInt32 = 38
     public static let k: UInt32 = 40
+    public static let m: UInt32 = 46
     public static let tab: UInt32 = 48
     public static let space: UInt32 = 49
     public static let delete: UInt32 = 51

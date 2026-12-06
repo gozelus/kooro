@@ -94,6 +94,11 @@ enum SurfaceMode: Equatable {
     case clipboard
 }
 
+enum LauncherToastStyle: Equatable {
+    case success
+    case warning
+}
+
 struct ContextualAction: Identifiable, Equatable {
     let id: String
     let title: String
@@ -274,6 +279,7 @@ final class CapiAppModel {
         }
     }
     @ObservationIgnored private var accessibilityObserverCancellable: AnyCancellable?
+    @ObservationIgnored private var systemPermissionObservers: [NSObjectProtocol] = []
 
     // Synchronous panel size flush & scroll telemetry (Step 4)
     @ObservationIgnored private var isFlushingPanelSize: Bool = false
@@ -398,8 +404,9 @@ final class CapiAppModel {
     var isActionsPopoverOpen: Bool = false
     var selectedActionIndex: Int = 0
 
-    // Transient Moss Green footer feedback (e.g. "已复制", "已固定", "已写入常驻红线")
+    // Transient footer feedback (e.g. "已复制", "已固定", "已写入常驻红线", or permission warning)
     var statusMessage: String?
+    var statusToastStyle: LauncherToastStyle = .success
     private var statusClearTask: Task<Void, Never>?
 
     // Frontmost app captured right before summoning the panel
@@ -551,6 +558,28 @@ final class CapiAppModel {
                         self?.refreshAccessibilityPreferences()
                     }
                 }
+            if !PasteService.isRunningUnderAutomatedTest {
+                let tccObserver = DistributedNotificationCenter.default().addObserver(
+                    forName: NSNotification.Name("com.apple.accessibility.api"),
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: .milliseconds(150))
+                        self?.refreshSystemPermissions()
+                    }
+                }
+                let activeObserver = NotificationCenter.default.addObserver(
+                    forName: NSApplication.didBecomeActiveNotification,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.refreshSystemPermissions()
+                    }
+                }
+                systemPermissionObservers = [tccObserver, activeObserver]
+            }
             wireMeetingRecorderObservation()
         }
         recomputeClipboardEntries()
@@ -786,6 +815,7 @@ final class CapiAppModel {
         self.isActionsPopoverOpen = false
         self.selectedActionIndex = 0
         self.statusMessage = nil
+        self.statusToastStyle = .success
         self.hoveredLauncherID = nil
         self.hoveredClipboardID = nil
         self.openedClipboardFromLauncher = false
@@ -2537,6 +2567,56 @@ final class CapiAppModel {
         handleWindowSnapOutcome(outcome, action: action, dismissPanelOnSuccess: true, showStatusToast: true)
     }
 
+    func effectiveWindowSnapBinding(for action: WindowSnapAction) -> HotkeyBinding {
+        let configured = preferences.windowSnapHotkey(for: action)
+        if !configured.isDisabled {
+            return configured
+        }
+        return CapiPreferences.classicWindowSnapPreset[action.rawValue] ?? .disabled
+    }
+
+    var selectedRunningAppBundleIdentifierForWindowSnap: String? {
+        guard surfaceMode == .launcher,
+              launcherStageMode == .idle,
+              !isAgentComposeIntent,
+              !isQuickNoteCommand,
+              case .app(let ranked) = selectedLauncherTrayItem,
+              !ranked.item.isBuiltIn,
+              ranked.item.isRunning,
+              let bundleID = ranked.item.bundleIdentifier,
+              !bundleID.isEmpty
+        else {
+            return nil
+        }
+        return bundleID
+    }
+
+    private func matchingWindowSnapAction(
+        keyCode: UInt16,
+        modifiers: NSEvent.ModifierFlags
+    ) -> WindowSnapAction? {
+        var targetModifiers: HotkeyModifiers = []
+        if modifiers.contains(.control) { targetModifiers.insert(.control) }
+        if modifiers.contains(.option) { targetModifiers.insert(.option) }
+        if modifiers.contains(.shift) { targetModifiers.insert(.shift) }
+        if modifiers.contains(.command) { targetModifiers.insert(.command) }
+        guard !targetModifiers.isEmpty else { return nil }
+
+        for action in WindowSnapAction.allCases {
+            let binding = effectiveWindowSnapBinding(for: action)
+            guard case .keyChord(let bindingCode, let bindingMods) = binding,
+                  bindingMods == targetModifiers
+            else {
+                continue
+            }
+            let normalizedKeyCode: UInt32 = (keyCode == 76) ? VirtualKeyCode.returnKey : UInt32(keyCode)
+            if bindingCode == normalizedKeyCode {
+                return action
+            }
+        }
+        return nil
+    }
+
     func performGlobalWindowSnap(
         _ action: WindowSnapAction,
         targetApp: NSRunningApplication?,
@@ -2572,16 +2652,17 @@ final class CapiAppModel {
             }
         case .accessibilityPermissionRequired:
             PasteService.requestAccessibilityPermission()
+            refreshSystemPermissions()
             if showStatusToast {
-                showTransientStatus("请先在系统设置中授予 Kooro 辅助功能权限")
+                showTransientStatus("请先在系统设置中开启 Kooro 辅助功能权限", style: .warning)
             }
         case .noFocusableWindow:
             if showStatusToast {
-                showTransientStatus("未找到可调整的应用窗口")
+                showTransientStatus("未找到可调整的应用窗口", style: .warning)
             }
         case .failed(let message):
             if showStatusToast {
-                showTransientStatus(message)
+                showTransientStatus(message, style: .warning)
             }
         }
     }
@@ -2617,7 +2698,7 @@ final class CapiAppModel {
                 let result = await ScriptCommandRunner.run(command, arguments: args)
                 guard let self else { return }
                 if result.timedOut {
-                    self.showTransientStatus("脚本超时：\(command.title)")
+                    self.showTransientStatus("脚本超时：\(command.title)", style: .warning)
                 } else if result.exitCode == 0 {
                     let msg = result.lastLineSummary.isEmpty
                         ? "已完成：\(command.title)"
@@ -2628,7 +2709,7 @@ final class CapiAppModel {
                     let errLine = result.stderr
                         .components(separatedBy: .newlines)
                         .first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) ?? ""
-                    self.showTransientStatus("脚本失败 (\(result.exitCode))：\(String(errLine.prefix(60)))")
+                    self.showTransientStatus("脚本失败 (\(result.exitCode))：\(String(errLine.prefix(60)))", style: .warning)
                 }
             }
 
@@ -4473,6 +4554,15 @@ final class CapiAppModel {
         let mods = rawMods.intersection([.command, .option, .control, .shift])
         let chars = rawChars.lowercased()
 
+        // Selected running app window-snap chord (`⌃⌥←/→/↑/↓/↵/D/G/C/⇥/⌫` etc.) — works both in Launcher & while ⌘K menu is open
+        if let bundleID = selectedRunningAppBundleIdentifierForWindowSnap,
+           let snapAction = matchingWindowSnapAction(keyCode: keyCode, modifiers: mods)
+        {
+            isActionsPopoverOpen = false
+            snapRunningApp(bundleIdentifier: bundleID, action: snapAction)
+            return true
+        }
+
         // UI Zoom (`⌘+`, `⌘=`, `⌘-`, `⌘0`)
         let isZoomIn = (mods == .command && (chars == "=" || chars == "+" || keyCode == 24 || keyCode == 69))
             || (mods == [.command, .shift] && (chars == "+" || chars == "=" || keyCode == 24))
@@ -4933,7 +5023,7 @@ final class CapiAppModel {
                                         (.restorePrevious, "窗口：恢复原尺寸")
                                     ]
                                     for entry in quickSnaps {
-                                        let shortcut = preferences.windowSnapHotkey(for: entry.action).compactLabel
+                                        let shortcut = effectiveWindowSnapBinding(for: entry.action).compactLabel
                                         actions.append(
                                             ContextualAction(
                                                 id: "winApp:\(entry.action.rawValue)",
@@ -5244,7 +5334,12 @@ final class CapiAppModel {
     }
 
     func refreshSystemPermissions() {
+        let wasTrusted = isAccessibilityTrusted
         isAccessibilityTrusted = PasteService.isAccessibilityTrusted
+        if !wasTrusted, isAccessibilityTrusted, statusToastStyle == .warning {
+            statusMessage = nil
+            statusToastStyle = .success
+        }
         isLaunchAtLoginEnabled = AppActionService.isLaunchAtLoginEnabled
     }
 
@@ -5366,9 +5461,10 @@ final class CapiAppModel {
 
     // MARK: - Status Toast & Banners
 
-    func showTransientStatus(_ text: String) {
+    func showTransientStatus(_ text: String, style: LauncherToastStyle = .success) {
         statusClearTask?.cancel()
         statusClearTask = nil
+        statusToastStyle = style
         statusMessage = text
         guard !isSnapshotMode else { return }
         postAccessibilityAnnouncement(text)
@@ -5376,6 +5472,7 @@ final class CapiAppModel {
             try? await Task.sleep(for: .milliseconds(2200))
             guard !Task.isCancelled else { return }
             self?.statusMessage = nil
+            self?.statusToastStyle = .success
             self?.statusClearTask = nil
         }
     }

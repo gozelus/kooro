@@ -577,15 +577,14 @@ struct SettingsView: View {
                         .foregroundStyle(model.isSnapshotMode ? palette.textPrimary : .primary)
                         .contentTransition(.opacity)
                 }
-                Text("用于按 ↵ 直接将剪贴板内容粘贴回前一个应用")
+                Text("用于全局窗口分屏贴靠，以及按 ↵ 自动粘贴剪贴板内容")
                     .font(.system(size: 11.5))
                     .foregroundStyle(model.isSnapshotMode ? palette.textSecondary : .secondary)
             }
             Spacer()
             if !model.isAccessibilityTrusted {
                 settingsActionButton(title: "授权辅助功能") {
-                    _ = PasteService.requestAccessibilityPermission()
-                    PasteService.openAccessibilitySettings()
+                    PasteService.repairAndRequestAccessibilityPermission()
                 }
                 .transition(.opacity)
             }
@@ -1260,7 +1259,7 @@ struct SettingsView: View {
                         prominent: true
                     ) {
                         model.updatePreferences { prefs in
-                            prefs.windowSnapHotkeys = CapiPreferences.classicWindowSnapPreset
+                            prefs.applyClassicWindowSnapPreset()
                         }
                     }
 
@@ -1269,7 +1268,7 @@ struct SettingsView: View {
                         disabled: model.preferences.windowSnapHotkeys.isEmpty
                     ) {
                         model.updatePreferences { prefs in
-                            prefs.windowSnapHotkeys = [:]
+                            prefs.clearWindowSnapHotkeys()
                         }
                     }
                 }

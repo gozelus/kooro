@@ -1673,6 +1673,36 @@ enum HeadlessRunner {
             return false
         }
 
+        // 8. Running App ⌘K Window Management Actions: every ContextualAction must carry a non-empty shortcut
+        model.launcherStageMode = .idle
+        model.launcherQuery = ""
+        RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        var foundRunningApp = false
+        for idx in model.visibleLauncherTrayItems.indices {
+            if case .app(let ranked) = model.visibleLauncherTrayItems[idx],
+               !ranked.item.isBuiltIn,
+               ranked.item.isRunning,
+               ranked.item.bundleIdentifier != nil
+            {
+                model.selectedLauncherIndex = idx
+                foundRunningApp = true
+                break
+            }
+        }
+        guard foundRunningApp,
+              model.selectedRunningAppBundleIdentifierForWindowSnap != nil
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: failed to select a running app item for window snap ⌘K verification\n", stderr)
+            return false
+        }
+        let appActions = model.currentContextualActions
+        guard appActions.contains(where: { $0.id == "winApp:leftHalf" }),
+              appActions.allSatisfy({ !$0.shortcut.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        else {
+            fputs("UIUX_ZERO_MOUSE_ONLY_FAIL: running app ⌘K window snap actions missing or have blank shortcuts\n", stderr)
+            return false
+        }
+
         // MARK: Part B - Mouse Coexistence, Focus Preservation & 48pt Shadow Gutter Check at 1.35x Zoom
         model.setUIZoomScale(1.35, showToast: false)
         model.launcherStageMode = .idle
@@ -3187,7 +3217,9 @@ enum HeadlessRunner {
             }
             panel.setFrameOrigin(shiftedOrigin)
         }
-        RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+        panel.zoomHostView.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.16))
 
         // Helper converting card-local coordinates (x from card left, y from card top) into NSWindow points.
         func windowPoint(cardX: CGFloat, cardY: CGFloat) -> NSPoint {
