@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import os
 
@@ -29,14 +30,86 @@ enum HarnessProcessExecutor {
         let didTimeout: Bool
     }
 
+    private final class PipeDrainBox: @unchecked Sendable {
+        private let fileHandle: FileHandle
+        private let fd: Int32
+        private let source: DispatchSourceRead
+        private let onChunk: (@Sendable (Data) -> Void)?
+        private var data = Data()
+        private var closed = false
+
+        init(
+            fileHandle: FileHandle,
+            queue: DispatchQueue,
+            onChunk: (@Sendable (Data) -> Void)? = nil
+        ) {
+            self.fileHandle = fileHandle
+            self.fd = fileHandle.fileDescriptor
+            self.onChunk = onChunk
+
+            let flags = fcntl(fd, F_GETFL)
+            if flags >= 0 {
+                _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+            }
+
+            let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+            self.source = source
+
+            source.setEventHandler { [weak self] in
+                self?.drainAvailableBytes()
+            }
+            source.setCancelHandler { [weak self] in
+                self?.closeHandleIfNeeded()
+            }
+            source.resume()
+        }
+
+        /// Must only be invoked on the owning serial `queue`.
+        func drainAvailableBytes() {
+            guard !closed else { return }
+            var buffer = [UInt8](repeating: 0, count: 8192)
+            while true {
+                let bytesRead = Darwin.read(fd, &buffer, buffer.count)
+                if bytesRead > 0 {
+                    let chunk = Data(bytes: buffer, count: bytesRead)
+                    data.append(chunk)
+                    onChunk?(chunk)
+                } else if bytesRead == 0 {
+                    source.cancel()
+                    break
+                } else {
+                    let err = errno
+                    if err == EINTR { continue }
+                    if err == EAGAIN || err == EWOULDBLOCK { break }
+                    source.cancel()
+                    break
+                }
+            }
+        }
+
+        /// Drains any remaining buffered bytes, stops the dispatch source, and returns all collected bytes.
+        /// Must only be invoked on the owning serial `queue`.
+        func finalizeAndCollect() -> Data {
+            drainAvailableBytes()
+            if !source.isCancelled {
+                source.cancel()
+            }
+            return data
+        }
+
+        private func closeHandleIfNeeded() {
+            guard !closed else { return }
+            closed = true
+            try? fileHandle.close()
+        }
+    }
+
     private final class ExecutionHandle: @unchecked Sendable {
         private let lock = OSAllocatedUnfairLock()
         private var process: Process?
         private var cancelled = false
         private var timedOut = false
         private var finished = false
-        private var stdoutData = Data()
-        private var stderrData = Data()
         private var pendingStdoutUTF8 = Data()
         private var continuation: CheckedContinuation<Output, Never>?
         private var timeoutTask: Task<Void, Never>?
@@ -70,10 +143,9 @@ enum HarnessProcessExecutor {
             return true
         }
 
-        func appendStdout(_ chunk: Data) -> String? {
+        func appendStreamChunk(_ chunk: Data) -> String? {
             guard !chunk.isEmpty else { return nil }
             return lock.withLock {
-                stdoutData.append(chunk)
                 pendingStdoutUTF8.append(chunk)
                 let splitIndex = Self.validUTF8PrefixCount(in: pendingStdoutUTF8)
                 guard splitIndex > 0 else { return nil }
@@ -116,13 +188,6 @@ enum HarnessProcessExecutor {
             return count
         }
 
-        func appendStderr(_ chunk: Data) {
-            guard !chunk.isEmpty else { return }
-            lock.withLock {
-                stderrData.append(chunk)
-            }
-        }
-
         func cancel() {
             let proc: Process? = lock.withLock {
                 cancelled = true
@@ -144,14 +209,12 @@ enum HarnessProcessExecutor {
             }
         }
 
-        func finish(exitCode: Int32, remainingStdout: Data, remainingStderr: Data) {
+        func finish(exitCode: Int32, stdoutData: Data, stderrData: Data) {
             let (cont, output, task): (CheckedContinuation<Output, Never>?, Output, Task<Void, Never>?) = lock.withLock {
                 guard !finished else {
                     return (nil, Output(exitCode: exitCode, stdout: "", stderr: "", wasCancelled: false, didTimeout: false), nil)
                 }
                 finished = true
-                if !remainingStdout.isEmpty { stdoutData.append(remainingStdout) }
-                if !remainingStderr.isEmpty { stderrData.append(remainingStderr) }
                 let out = Output(
                     exitCode: exitCode,
                     stdout: String(decoding: stdoutData, as: UTF8.self),
@@ -238,40 +301,31 @@ enum HarnessProcessExecutor {
                     stdinPipe = nil
                 }
 
-                let stdoutRead = stdoutPipe.fileHandleForReading
-                let stderrRead = stderrPipe.fileHandleForReading
-
-                stdoutRead.readabilityHandler = { fh in
-                    let chunk = fh.availableData
-                    if chunk.isEmpty {
-                        fh.readabilityHandler = nil
-                    } else {
-                        if let textChunk = handle.appendStdout(chunk), !textChunk.isEmpty {
-                            onStdoutChunk?(textChunk)
-                        }
+                let ioQueue = DispatchQueue(label: "com.kooro.harness.io.\(UUID().uuidString)")
+                let stdoutDrain = PipeDrainBox(
+                    fileHandle: stdoutPipe.fileHandleForReading,
+                    queue: ioQueue
+                ) { chunk in
+                    if let textChunk = handle.appendStreamChunk(chunk), !textChunk.isEmpty {
+                        onStdoutChunk?(textChunk)
                     }
                 }
-                stderrRead.readabilityHandler = { fh in
-                    let chunk = fh.availableData
-                    if chunk.isEmpty {
-                        fh.readabilityHandler = nil
-                    } else {
-                        handle.appendStderr(chunk)
-                    }
-                }
+                let stderrDrain = PipeDrainBox(
+                    fileHandle: stderrPipe.fileHandleForReading,
+                    queue: ioQueue
+                )
 
                 process.terminationHandler = { terminated in
-                    stdoutRead.readabilityHandler = nil
-                    stderrRead.readabilityHandler = nil
-                    let trailingOut = stdoutRead.readDataToEndOfFile()
-                    let trailingErr = stderrRead.readDataToEndOfFile()
-                    try? stdoutRead.close()
-                    try? stderrRead.close()
-                    handle.finish(
-                        exitCode: terminated.terminationStatus,
-                        remainingStdout: trailingOut,
-                        remainingStderr: trailingErr
-                    )
+                    let status = terminated.terminationStatus
+                    ioQueue.async {
+                        let outData = stdoutDrain.finalizeAndCollect()
+                        let errData = stderrDrain.finalizeAndCollect()
+                        handle.finish(
+                            exitCode: status,
+                            stdoutData: outData,
+                            stderrData: errData
+                        )
+                    }
                 }
 
                 guard handle.attach(
@@ -279,26 +333,34 @@ enum HarnessProcessExecutor {
                     continuation: continuation,
                     timeoutSeconds: timeoutSeconds
                 ) else {
-                    stdoutRead.readabilityHandler = nil
-                    stderrRead.readabilityHandler = nil
-                    try? stdoutRead.close()
-                    try? stderrRead.close()
-                    handle.finish(exitCode: -15, remainingStdout: Data(), remainingStderr: Data())
+                    try? stdoutPipe.fileHandleForWriting.close()
+                    try? stderrPipe.fileHandleForWriting.close()
+                    try? stdinPipe?.fileHandleForWriting.close()
+                    ioQueue.async {
+                        _ = stdoutDrain.finalizeAndCollect()
+                        _ = stderrDrain.finalizeAndCollect()
+                        handle.finish(exitCode: -15, stdoutData: Data(), stderrData: Data())
+                    }
                     return
                 }
 
                 do {
                     try process.run()
+                    try? stdoutPipe.fileHandleForWriting.close()
+                    try? stderrPipe.fileHandleForWriting.close()
                     if let stdinPipe, let data = invocation.stdinData {
                         try? stdinPipe.fileHandleForWriting.write(contentsOf: data)
                         try? stdinPipe.fileHandleForWriting.close()
                     }
                 } catch {
-                    stdoutRead.readabilityHandler = nil
-                    stderrRead.readabilityHandler = nil
-                    try? stdoutRead.close()
-                    try? stderrRead.close()
-                    handle.failLaunch(message: error.localizedDescription)
+                    try? stdoutPipe.fileHandleForWriting.close()
+                    try? stderrPipe.fileHandleForWriting.close()
+                    try? stdinPipe?.fileHandleForWriting.close()
+                    ioQueue.async {
+                        _ = stdoutDrain.finalizeAndCollect()
+                        _ = stderrDrain.finalizeAndCollect()
+                        handle.failLaunch(message: error.localizedDescription)
+                    }
                 }
             }
         } onCancel: {
