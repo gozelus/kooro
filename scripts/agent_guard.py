@@ -694,6 +694,22 @@ def audit_swift_file(rel_path: str, content: str) -> list[str]:
         if "wasAgentIntent && trimmed.count >= 8" in stripped:
             v.append("[AG-MOTION-12] CapiAppModel must preserve active compose across CJK backspaces instead of dropping at count < 8.")
 
+    # AG-LIQ-21: Apple macOS 26 GlassEffectContainer morphing & Grok Bot active fastLoading state
+    if rel_path == "Sources/Capi/Theme/LauncherSurfaceTheme.swift":
+        for req in ("GlassEffectContainer(", ".glassEffectID(", ".glassEffectTransition("):
+            if req not in stripped:
+                v.append(f"[AG-LIQ-21] LauncherSurfaceTheme.swift missing native macOS 26 Liquid Glass morph API '{req}'.")
+
+    if rel_path == "Sources/Capi/Views/Mascot/MascotController.swift":
+        m_tl = re.search(r"let hasActiveTimeline\s*=.*?if !hasActiveTimeline", stripped, re.DOTALL)
+        if not m_tl or "behaviorContext.stage == .fastLoading" not in m_tl.group(0):
+            v.append("[AG-LIQ-21] MascotController.swift must keep behaviorContext.stage == .fastLoading active in hasActiveTimeline (no frozen loading mascot).")
+
+    if rel_path == "Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift":
+        for req in ("FastGrokLoadingPulseView", "FastThreadIntrinsicHeightKey"):
+            if req not in stripped:
+                v.append(f"[AG-LIQ-21] LauncherStageDetailViews.swift missing Grok loading/hugging component '{req}'.")
+
     return v
 
 
@@ -811,6 +827,20 @@ def audit_html_file(rel_path: str, content: str) -> list[str]:
     ):
         if meta_slop in content:
             v.append(f"[AG-HTML-13] Forbidden self-explanatory UI / meta-pitch pattern '{meta_slop}' in {rel_path}.")
+
+    # AG-HTML-14: Gate G-21 Apple Liquid Glass refraction/translucency & Grok Bot neural loader
+    if launcher_css:
+        bg_rgba = re.search(r"background\s*:\s*rgba\([^,]+,[^,]+,[^,]+,\s*([0-9]*\.?[0-9]+)\s*\)", launcher_css.group(1))
+        if bg_rgba:
+            alpha = float(bg_rgba.group(1))
+            if alpha >= 0.85:
+                v.append(
+                    f"[AG-HTML-14] {rel_path} .kooro-launcher background alpha {alpha:.2f} >= 0.85 destroys optical Liquid Glass translucency; use 0.42..0.82."
+                )
+    if re.search(r"expectsProcessStage\s*:\s*true", content):
+        missing_14 = [tok for tok in ("k-grok-loader", "k-grok-node", "feDisplacementMap") if tok not in content]
+        if missing_14:
+            v.append(f"[AG-HTML-14] {rel_path} missing Grok Bot loading / Apple Liquid Glass lens tokens {missing_14}.")
 
     if "notch-island" in content or "dynamic-island" in content:
         if "#000000" not in content:
@@ -1646,12 +1676,12 @@ def run_self_test() -> int:
           --capi-radius-icon-tile: 6px; --capi-radius-keycap: 5px;
           --capi-search-font-size: 15.5px; --capi-panel-opaque: #252927; --capi-ink: #F5F7F6;
         }
-        .kooro-launcher { width: 560px; background: rgba(19, 22, 25, 0.90); border: 1px solid rgba(255,255,255,0.18); backdrop-filter: blur(28px); transform: translateX(-50%) scale(0.97); }
+        .kooro-launcher { width: 560px; background: rgba(16, 20, 28, 0.58); border: 1px solid rgba(255,255,255,0.18); backdrop-filter: blur(28px); transform: translateX(-50%) scale(0.97); }
         .kooro-mascot-img { width: 36px; height: 36px; }
-        </style></head><body>
+        </style></head><body><svg><filter id="l"><feDisplacementMap/></filter></svg>
         <div class="kooro-launcher"><img class="kooro-mascot-img" src="mascot_resting.png"><div class="kooro-search-input"></div>
         <div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div><div class="kooro-agent-row2">快答 后台 追问…</div>
-        <div class="k-user-bubble"></div><div class="k-agent-turn"><div class="k-agent-answer"></div></div><div class="k-followup-composer"></div>
+        <div class="k-user-bubble"></div><div class="k-agent-turn"><div class="k-grok-loader"><span class="k-grok-node"></span></div><div class="k-agent-answer"></div></div><div class="k-followup-composer"></div>
         <div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div><div id="keystrokeProOverlay"></div></div>
         <script>window.__KOORO_FLOW__={phases:["summon","input","process","result"]}; const s={expectsProcessStage:true};</script></body></html>"""
         r = _run_hook_subprocess(
@@ -1670,13 +1700,13 @@ def run_self_test() -> int:
           --capi-radius-icon-tile: 6px; --capi-radius-keycap: 5px;
           --capi-search-font-size: 15.5px; --capi-panel-opaque: #252927; --capi-ink: #F5F7F6;
         }
-        .kooro-launcher { width: 560px; background: rgba(19, 22, 25, 0.90); border: 1px solid rgba(255,255,255,0.18); backdrop-filter: blur(28px); }
+        .kooro-launcher { width: 560px; background: rgba(16, 20, 28, 0.58); border: 1px solid rgba(255,255,255,0.18); backdrop-filter: blur(28px); }
         .kooro-mascot-img { width: 36px; height: 36px; }
-        </style></head><body>
+        </style></head><body><svg><filter id="l"><feDisplacementMap/></filter></svg>
         <div class="kooro-launcher"><img class="kooro-mascot-img" src="mascot_resting.png"><canvas class="kooro-mascot-canvas"></canvas>
         <div class="kooro-search-input"></div><div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div>
         <div class="kooro-agent-row2">快答 后台</div><div>未找到匹配应用</div>
-        <div class="k-user-bubble"></div><div class="k-agent-turn"><div class="k-agent-answer"></div><span class="k-stream-caret"></span></div>
+        <div class="k-user-bubble"></div><div class="k-agent-turn"><div class="k-grok-loader"><span class="k-grok-node"></span></div><div class="k-agent-answer"></div><span class="k-stream-caret"></span></div>
         <div class="k-followup-composer">追问…</div><div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div><div id="keystrokeProOverlay"></div></div>
         <script>window.__KOORO_FLOW__={getSpec:()=>({scenarios:[{durationMs:6800,expectsProcessStage:true,phases:["summon","input","process","result"]}]})};</script></body></html>"""
         r = _run_hook_subprocess(
@@ -1714,6 +1744,49 @@ def run_self_test() -> int:
         )
         out19b = json.loads(r.stdout)
         assert out19b["decision"] == "deny" and "AG-HTML-13" in out19b["reason"], f"19b failed: {out19b}"
+
+        # 20. Backtest Gate G-21: AG-LIQ-21 & AG-HTML-14 block frozen loading mascot, missing GlassEffectContainer, opaque slab & missing Grok loader
+        bad_theme_no_morph = """
+        struct LauncherPanelSurfaceModifier: ViewModifier {
+            func body(content: Content) -> some View {
+                content.glassEffect(.regular, in: .rect(cornerRadius: 22))
+            }
+        }
+        """
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/Theme/LauncherSurfaceTheme.swift"), "Content": bad_theme_no_morph}}},
+            tmp_root,
+        )
+        out20a_theme = json.loads(r.stdout)
+        assert out20a_theme["decision"] == "deny" and "AG-LIQ-21" in out20a_theme["reason"], f"20a theme failed: {out20a_theme}"
+
+        bad_frozen_mascot = """
+        final class MascotController {
+            func stepFrame(now: TimeInterval) {
+                let hasActiveTimeline = (behaviorContext.stage == .running)
+                if !hasActiveTimeline {}
+            }
+        }
+        """
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/Views/Mascot/MascotController.swift"), "Content": bad_frozen_mascot}}},
+            tmp_root,
+        )
+        out20a_mascot = json.loads(r.stdout)
+        assert out20a_mascot["decision"] == "deny" and "AG-LIQ-21" in out20a_mascot["reason"], f"20a mascot failed: {out20a_mascot}"
+
+        bad_opaque_html = bad_rushed_html.replace("0.58", "0.90").replace("durationMs:6800", "durationMs:12000").replace(
+            '<div class="k-grok-loader"><span class="k-grok-node"></span></div>', ""
+        ).replace("<svg><filter id=\"l\"><feDisplacementMap/></filter></svg>", "")
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / ".private/opaque-nolens.html"), "Content": bad_opaque_html}}},
+            tmp_root,
+        )
+        out20b = json.loads(r.stdout)
+        assert out20b["decision"] == "deny" and "AG-HTML-14" in out20b["reason"], f"20b failed: {out20b}"
 
     print("AGENT_GUARD_SELFTEST_OK")
     return 0

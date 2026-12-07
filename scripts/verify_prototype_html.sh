@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-TARGET_HTML="${1:-$ROOT_DIR/.private/kooro-notch-island-agent-flows.html}"
+TARGET_HTML="${1:-$ROOT_DIR/.private/kooro-fast-answer-liquid-glass.html}"
 
 if [[ ! -f "$TARGET_HTML" ]]; then
   echo "PROTOTYPE_FIDELITY_FAIL: file not found: $TARGET_HTML" >&2

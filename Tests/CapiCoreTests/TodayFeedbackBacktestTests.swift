@@ -1268,6 +1268,179 @@ final class TodayFeedbackBacktestTests: XCTestCase {
         XCTAssertTrue(htmlFailures.contains { $0.contains("G-16.K") && $0.contains("chronological") }, "Got \(htmlFailures)")
     }
 
+    @MainActor
+    func testBacktest18_OpaqueFlatGlassJumpCutAndFrozenSingleStickLoadingRejected() async throws {
+        // Reproduces exact user feedback:
+        // 1) Dead-opaque dark slab lacking Apple Liquid Glass refraction/morphing (alpha=0.90, 0 GlassEffectContainer, 1-frame jump cut)
+        // 2) Frozen .fastLoading mascot + lonely single vertical stick caret instead of Grok Bot 4-node neural wave loader + dynamic saccades.
+        let badThemeNoMorph = """
+        struct LauncherPanelSurfaceModifier: ViewModifier {
+            func body(content: Content) -> some View {
+                content.glassEffect(.regular, in: .rect(cornerRadius: 22))
+            }
+        }
+        """
+        let badMascotFrozen = """
+        final class MascotController {
+            func stepFrame(now: TimeInterval) {
+                let hasActiveTimeline = (behaviorContext.stage == .running)
+                if !hasActiveTimeline {}
+            }
+        }
+        """
+        let badDetailStageStick = """
+        struct LauncherFastStageView: View {
+            var body: some View {
+                let shouldHugCompact = model.fastConversationHistory.isEmpty
+                if isPreTokenBeat {
+                    FastStreamCaretView(color: .blue, isAnimating: true)
+                } else {
+                    EmptyView()
+                }
+            }
+        }
+        """
+        let badModelReset = """
+        final class CapiAppModel {
+            func answerInlineInLauncher() {
+                measuredLauncherStageHeight = nil
+            }
+        }
+        """
+
+        let swiftFailures = UIUXPhilosophyGateTests.validateGrokLoadingAndLiquidGlassMorph(
+            themeSource: badThemeNoMorph,
+            mascotControllerSource: badMascotFrozen,
+            detailStageSource: badDetailStageStick,
+            appModelSource: badModelReset
+        )
+        XCTAssertTrue(swiftFailures.contains { $0.contains("GlassEffectContainer(") }, "Got \(swiftFailures)")
+        XCTAssertTrue(swiftFailures.contains { $0.contains(".fastLoading") }, "Got \(swiftFailures)")
+        XCTAssertTrue(swiftFailures.contains { $0.contains("FastGrokLoadingPulseView") }, "Got \(swiftFailures)")
+        XCTAssertTrue(swiftFailures.contains { $0.contains("FastThreadIntrinsicHeightKey") }, "Got \(swiftFailures)")
+        XCTAssertTrue(swiftFailures.contains { $0.contains("fastTurnGeneration") }, "Got \(swiftFailures)")
+
+        // Part B: Dead-opaque 0.90 slab + missing feDisplacementMap + jump-cut height + stick caret without Grok wave loader
+        let badOpaqueJumpHTML = """
+        <!doctype html>
+        <html lang="zh-CN" data-kooro-prototype="v1">
+        <head><meta charset="utf-8"><style>
+          * { box-sizing: border-box; }
+          :root {
+            --capi-launcher-width: 560px; --capi-launcher-idle-height: 368px;
+            --capi-radius-shell: 22px; --capi-radius-inner: 14px;
+            --capi-radius-icon-tile: 6px; --capi-radius-keycap: 5px;
+            --capi-search-font-size: 15.5px; --capi-panel-opaque: #252927; --capi-ink: #F5F7F6;
+          }
+          .kooro-launcher {
+            width: var(--capi-launcher-width); border-radius: var(--capi-radius-shell);
+            background: rgba(19, 22, 25, 0.90); border: 1px solid rgba(255,255,255,0.18);
+            color: var(--capi-ink); padding: 8px 0; position: absolute; left: 50%; top: 44px; transform: translateX(-50%);
+          }
+          .kooro-search-well { padding: 10px 18px; }
+          .k-well-row1 { height: 30px; display: flex; align-items: center; }
+          .kooro-mascot-wrap { width: 30px; height: 30px; display: inline-flex; position: relative; }
+          .kooro-mascot-img { width: 36px; height: 36px; opacity: 0.001; position: absolute; }
+          .kooro-mascot-canvas { width: 36px; height: 36px; display: block; }
+          .kooro-search-input { font-size: var(--capi-search-font-size); }
+          .k-placeholder { font-size: var(--capi-search-font-size); }
+          .kooro-clipboard-pill, .k-route-opt, .k-menu-pill, .k-send-circle { display: inline-flex; align-items: center; }
+          .kooro-agent-row2 { margin-top: 8px; height: 26px; display: none; }
+          .k-idle-tray { height: 300px; display: block; }
+          .k-empty-match { height: 300px; display: none; }
+          .k-user-bubble { border-radius: var(--capi-radius-inner); background: rgba(255,255,255,0.14); font-size: 13.5px; }
+          .k-agent-turn { display: flex; gap: 10px; }
+          .k-agent-answer { font-size: 13.5px; background: transparent; border: 0; min-height: 22px; }
+          .kooro-agent-thread { max-height: 248px; }
+          .k-followup-composer { display: flex; }
+          #keystrokeProOverlay { opacity: 0; }
+        </style></head>
+        <body>
+          <div><button id="loopModeBtn" type="button">连播</button><button class="k-speed-btn" data-rate="0.5" type="button">0.5×</button><button class="k-speed-btn active" data-rate="1" type="button">1×</button></div>
+          <div class="kooro-launcher" id="lEl">
+            <div class="kooro-search-well" id="swEl">
+              <div class="k-well-row1">
+                <div class="kooro-mascot-wrap"><img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro"><canvas class="kooro-mascot-canvas" id="mcEl" width="72" height="72"></canvas></div>
+                <div class="kooro-search-input" id="qEl"></div><span class="k-placeholder" id="phEl">搜索…</span>
+                <div class="kooro-clipboard-pill" id="clipEl"><svg width="10" height="10"></svg><span>剪贴板 ⇧⌘V</span></div>
+              </div>
+              <div class="kooro-agent-row2" id="row2El">
+                <span class="k-route-opt active"><svg width="10" height="10"></svg><span>快答</span></span>
+                <span class="k-route-opt"><svg width="10" height="10"></svg><span>后台</span></span>
+                <span class="k-menu-pill"><svg width="10" height="10"></svg><span>Antigravity · Gemini 4 Neon</span></span>
+                <span class="k-menu-pill"><svg width="10" height="10"></svg><span>Auto</span></span>
+                <span class="k-send-circle"><svg width="10" height="10"></svg></span>
+              </div>
+            </div>
+            <div class="k-idle-tray" id="trayEl"></div>
+            <div class="k-empty-match" id="empEl"><div>未找到匹配应用</div></div>
+            <div class="k-fast-stage" id="fsEl" style="display:none;">
+              <div class="kooro-agent-thread"><div class="k-turn"><div><div class="k-user-bubble">报价多少</div></div><div class="k-agent-turn"><div class="k-agent-answer"><span id="aTxt"></span><span class="k-stream-caret" id="cEl"></span></div></div></div></div>
+              <div class="k-followup-composer"><svg width="10" height="10"></svg><span class="k-followup-input"></span><span class="k-placeholder" id="fPh">追问…</span></div>
+              <div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div>
+            </div>
+          </div>
+          <div class="scene-curtain-banner" id="sceneCurtainBanner"><span>下一幕</span></div>
+          <div id="keystrokeProOverlay"><span class="kp-keycap">⌘</span><span class="kp-keycap">⌘</span></div>
+          <script>
+            const ctx = document.getElementById("mcEl").getContext("2d"); ctx.fillStyle = "#ECEAE3"; ctx.fillRect(10,10,52,52);
+            const l = document.getElementById("lEl"), sw = document.getElementById("swEl"), q = document.getElementById("qEl"), ph = document.getElementById("phEl"),
+              clip = document.getElementById("clipEl"), tray = document.getElementById("trayEl"), emp = document.getElementById("empEl"),
+              row2 = document.getElementById("row2El"), fs = document.getElementById("fsEl"), aTxt = document.getElementById("aTxt"),
+              cEl = document.getElementById("cEl"), ov = document.getElementById("keystrokeProOverlay"), scb = document.getElementById("sceneCurtainBanner");
+            const s = "刚才看的云服务报价是多少";
+            window.__KOORO_FLOW__ = {
+              getSpec: () => ({
+                transitionDwellMs: 1200,
+                scenarios: [0,1,2,3].map(idx => ({
+                  id: "flat-" + idx, durationMs: 10000, expectsTypedQuery: idx < 2, expectsProcessStage: idx === 0,
+                  expectsDeleteZeroFlash: idx === 3,
+                  phases: [
+                    { name: "summon", startMs: 0, endMs: 1000 },
+                    { name: "input", startMs: 1000, endMs: 4000 },
+                    { name: "process", startMs: 4000, endMs: 6200 },
+                    { name: "result", startMs: 6200, endMs: 10000 }
+                  ],
+                  keystrokes: [{ tStart: 150, tPeak: 350, tEnd: 650, fadeOutMs: 280, keycaps: ["⌘","⌘"] }, { tStart: 3600, tPeak: 3800, tEnd: 4100, fadeOutMs: 260, keycaps: ["↵"] }]
+                }))
+              }),
+              seek(scIdx, t) {
+                scb.style.opacity = "0";
+                l.style.opacity = t >= 9500 ? "0" : "1";
+                l.style.transform = "translateX(-50%)";
+                const isZ = scIdx === 3;
+                if (!isZ && scIdx === 0 && t >= 4000) {
+                  sw.style.display = "none"; fs.style.display = "flex"; q.textContent = "";
+                  aTxt.textContent = t < 4800 ? "" : "高出 ¥3.5 万/年";
+                  cEl.style.display = t < 6200 ? "inline-block" : "none";
+                } else {
+                  sw.style.display = "block"; fs.style.display = "none";
+                  q.textContent = (!isZ && t >= 1000 && t < 4000) ? (t < 1700 ? "刚" : s.slice(0, Math.max(2, Math.round(((t-1700)/2000)*s.length)))) : "";
+                  ph.style.display = q.textContent ? "none" : "inline";
+                  clip.style.display = q.textContent.length === 0 ? "inline-flex" : "none";
+                  tray.style.display = q.textContent.length === 0 ? "block" : "none";
+                  emp.style.display = q.textContent.length === 1 ? "block" : "none";
+                  row2.style.display = q.textContent.length >= 2 ? "flex" : "none";
+                }
+                ov.style.opacity = ((t >= 150 && t <= 650) || (t >= 3600 && t <= 4100)) ? "1" : "0";
+              },
+              seekTransition() { l.style.opacity = "0"; scb.style.opacity = "1"; }
+            };
+          </script>
+        </body></html>
+        """
+
+        let htmlFailures = try await PrototypeFidelityValidator.validate(
+            html: badOpaqueJumpHTML,
+            baseURL: URL(fileURLWithPath: NSTemporaryDirectory()),
+            contextName: "backtest-18-opaque-jump-stick.html"
+        )
+        XCTAssertTrue(htmlFailures.contains { $0.contains("G-16.A") && $0.contains("0.42..0.84") }, "Expected opaque 0.90 surface rejection, got \(htmlFailures)")
+        XCTAssertTrue(htmlFailures.contains { $0.contains("G-16.A") && $0.contains("feDisplacementMap") }, "Expected missing feDisplacementMap rejection, got \(htmlFailures)")
+        XCTAssertTrue(htmlFailures.contains { $0.contains("G-16.L") && $0.contains("k-grok-loader") }, "Expected missing 4-node Grok loader rejection, got \(htmlFailures)")
+        XCTAssertTrue(htmlFailures.contains { $0.contains("G-16.L") && $0.contains("jump cut") }, "Expected 1-frame jump-cut height rejection, got \(htmlFailures)")
+    }
+
     private static func minimalValidPrototypeHTML() -> String {
         """
         <!doctype html>
@@ -1287,7 +1460,7 @@ final class TodayFeedbackBacktestTests: XCTestCase {
           .kooro-launcher {
             width: var(--capi-launcher-width);
             border-radius: var(--capi-radius-shell);
-            background: var(--capi-panel-opaque);
+            background: rgba(16, 20, 28, 0.58);
             color: var(--capi-ink);
           }
           .kooro-search-input { font-size: var(--capi-search-font-size); }
@@ -1296,6 +1469,7 @@ final class TodayFeedbackBacktestTests: XCTestCase {
           #keystrokeProOverlay { opacity: 0; }
         </style></head>
         <body>
+          <svg><filter id="l"><feDisplacementMap/></filter></svg>
           <div class="kooro-launcher">
             <div class="kooro-search-well">
               <img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro">
@@ -1307,7 +1481,7 @@ final class TodayFeedbackBacktestTests: XCTestCase {
               <div class="kooro-agent-thread">
                 <div class="k-turn">
                   <div class="k-user-bubble">问题</div>
-                  <div class="k-agent-turn"><div class="k-agent-answer">答案</div><span class="k-stream-caret"></span></div>
+                  <div class="k-agent-turn"><div class="k-agent-answer"><span class="k-grok-loader"><span class="k-grok-node"></span><span class="k-grok-node"></span><span class="k-grok-node"></span><span class="k-grok-node"></span></span>答案</div><span class="k-stream-caret"></span></div>
                 </div>
               </div>
               <div class="k-followup-composer">追问…</div>
