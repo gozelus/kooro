@@ -708,9 +708,31 @@ def audit_html_file(rel_path: str, content: str) -> list[str]:
         "本地记忆",
         "毫秒检索",
         "感知正常",
+        "rgba(40, 44, 42",
+        "rgba(40,44,42",
+        "#262c2a",
+        "#262C2A",
+        "Claude ⌄",
+        "Auto ⌄",
+        "⚡ 快答",
+        ">↑<",
+        ">ılı<",
+        ">⎘<",
     ):
         if bad in content:
             v.append(f"[AG-HTML-9] Forbidden pattern '{bad}' in {rel_path}.")
+
+    if re.search(r"\.kooro-mascot-img\s*\{[^}]*\bwidth:\s*(?:2\d|30|31)px", content):
+        v.append(f"[AG-HTML-10] {rel_path} .kooro-mascot-img shrunk <=31px; must match 36px Kooro SearchWell mascot.")
+
+    launcher_css = re.search(r"\.kooro-launcher\s*\{([^}]*)\}", content)
+    if launcher_css and "backdrop-filter" in launcher_css.group(1):
+        body_css = launcher_css.group(1)
+        if "border:" not in body_css and "border-top" not in body_css:
+            v.append(f"[AG-HTML-10] {rel_path} .kooro-launcher glass shell missing 1px specular border rim.")
+
+    if re.search(r"expectsProcessStage\s*:\s*true", content) and "追问…" not in content:
+        v.append(f"[AG-HTML-10] {rel_path} must clear submitted query to '追问…' placeholder in process/result stage.")
 
     if "notch-island" in content or "dynamic-island" in content:
         if "#000000" not in content:
@@ -1495,6 +1517,30 @@ def run_self_test() -> int:
         )
         out15d = json.loads(r.stdout)
         assert out15d["decision"] == "deny" and "AG-ALIGN-11" in out15d["reason"], f"15d failed: {out15d}"
+
+        # 16. Backtest Gate G-16.A..E: Olive glass drift, Unicode icon stand-ins, shrunk 30px mascot, missing rim, missing 追问… clear
+        bad_proto_drift = """<!doctype html><html data-kooro-prototype="v1"><head><style>
+        :root {
+          --capi-launcher-width: 560px; --capi-launcher-idle-height: 368px;
+          --capi-radius-shell: 22px; --capi-radius-inner: 14px;
+          --capi-radius-icon-tile: 6px; --capi-radius-keycap: 5px;
+          --capi-search-font-size: 15.5px; --capi-panel-opaque: #252927; --capi-ink: #F5F7F6;
+        }
+        .kooro-launcher { width: 560px; background: rgba(40, 44, 42, 0.84); backdrop-filter: blur(28px); }
+        .kooro-mascot-img { width: 30px; height: 30px; }
+        </style></head><body>
+        <div class="kooro-launcher"><img class="kooro-mascot-img" src="mascot_resting.png"><div class="kooro-search-input"></div>
+        <div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div><div class="kooro-agent-row2">后台 ⚡ 快答 Claude ⌄</div>
+        <div class="kooro-fast-card"></div><div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div><div id="keystrokeProOverlay"></div></div>
+        <script>window.__KOORO_FLOW__={phases:["summon","input","process","result"]}; const s={expectsProcessStage:true};</script></body></html>"""
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / ".private/drifted-flow.html"), "Content": bad_proto_drift}}},
+            tmp_root,
+        )
+        out16 = json.loads(r.stdout)
+        reason16 = out16["reason"]
+        assert out16["decision"] == "deny" and "rgba(40, 44, 42" in reason16 and "AG-HTML-10" in reason16 and "追问…" in reason16, f"16 failed: {out16}"
 
     print("AGENT_GUARD_SELFTEST_OK")
     return 0

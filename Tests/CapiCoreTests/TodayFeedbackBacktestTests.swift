@@ -571,6 +571,160 @@ final class TodayFeedbackBacktestTests: XCTestCase {
 
     // MARK: - Clean Baseline HTML Fixture Helper
 
+    @MainActor
+    func testBacktest13_ShallowOliveSlabFakeUnicodeShrunkMascotAndDuplicateQueryHTMLRejected() async throws {
+        // Reproduces exact clipboard-1796617042628.png HTML prototype defects against real Kooro.app
+        let brokenProto = """
+        <!doctype html>
+        <html lang="zh-CN" data-kooro-prototype="v1">
+        <head><meta charset="utf-8"><style>
+          * { box-sizing: border-box; }
+          :root {
+            --capi-launcher-width: 560px;
+            --capi-launcher-idle-height: 368px;
+            --capi-radius-shell: 22px;
+            --capi-radius-inner: 14px;
+            --capi-radius-icon-tile: 6px;
+            --capi-radius-keycap: 5px;
+            --capi-search-font-size: 15.5px;
+            --capi-panel-opaque: #252927;
+            --capi-ink: #F5F7F6;
+          }
+          .bg-window { width: 320px; height: 220px; opacity: 1; display: block; }
+          .kooro-launcher {
+            width: var(--capi-launcher-width);
+            border-radius: var(--capi-radius-shell);
+            background: rgba(40, 44, 42, 0.84);
+            border: none;
+            color: var(--capi-ink);
+          }
+          .kooro-mascot-wrap { width: 30px; height: 30px; }
+          .kooro-mascot-img { width: 30px; height: 30px; }
+          .kooro-search-input { font-size: var(--capi-search-font-size); }
+          .k-idle-tray { height: 220px; }
+          .kooro-agent-row2 { height: 24px; display: none; }
+          .kooro-fast-card { border-radius: var(--capi-radius-inner); }
+          #keystrokeProOverlay { opacity: 0; }
+        </style></head>
+        <body>
+          <div class="bg-window" id="bgWin">grey background slab</div>
+          <div class="kooro-launcher">
+            <div class="kooro-search-well">
+              <div class="kooro-mascot-wrap"><img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro"></div>
+              <div class="kooro-search-input" id="queryEl"></div>
+              <span class="k-placeholder" id="phEl">搜索…</span>
+              <div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div>
+              <div class="kooro-agent-row2" id="row2El">
+                <span class="k-route-opt">后台</span>
+                <span class="k-route-opt">⚡ 快答</span>
+                <span class="k-menu-pill">Claude ⌄</span>
+                <span class="k-menu-pill">Auto ⌄</span>
+                <span class="k-send-circle">↑</span>
+              </div>
+            </div>
+            <div class="k-idle-tray" id="trayEl"><span class="k-squircle-icon">⎘</span></div>
+            <div class="kooro-process-active" id="procEl" style="display:none;">loading</div>
+            <div class="kooro-fast-card" id="resEl" style="display:none;">answer</div>
+            <div class="kooro-stage-footer" id="footEl" style="display:none;">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
+          </div>
+          <div id="keystrokeProOverlay"><span class="kp-keycap">⌘</span><span class="kp-keycap">⌘</span></div>
+          <script>
+            const q = document.getElementById("queryEl");
+            const ph = document.getElementById("phEl");
+            const tray = document.getElementById("trayEl");
+            const row2 = document.getElementById("row2El");
+            const proc = document.getElementById("procEl");
+            const res = document.getElementById("resEl");
+            const foot = document.getElementById("footEl");
+            const ov = document.getElementById("keystrokeProOverlay");
+            const txt = "刚才看的云服务报价是多少";
+            window.__KOORO_FLOW__ = {
+              getSpec: () => ({
+                scenarios: [
+                  {
+                    id: "s0", durationMs: 3200, expectsTypedQuery: true, expectsProcessStage: true,
+                    phases: [
+                      { name: "summon", startMs: 0, endMs: 400 },
+                      { name: "input", startMs: 400, endMs: 1400 },
+                      { name: "process", startMs: 1400, endMs: 2200 },
+                      { name: "result", startMs: 2200, endMs: 3200 }
+                    ],
+                    keystrokes: [
+                      { tStart: 120, tPeak: 220, tEnd: 360, fadeOutMs: 220, keycaps: ["⌘", "⌘"] },
+                      { tStart: 1200, tPeak: 1280, tEnd: 1400, fadeOutMs: 220, keycaps: ["↵"] }
+                    ]
+                  },
+                  {
+                    id: "s1", durationMs: 3200, expectsTypedQuery: false, expectsProcessStage: false,
+                    phases: [
+                      { name: "summon", startMs: 0, endMs: 400 },
+                      { name: "input", startMs: 400, endMs: 1400 },
+                      { name: "process", startMs: 1400, endMs: 2200 },
+                      { name: "result", startMs: 2200, endMs: 3200 }
+                    ],
+                    keystrokes: [{ tStart: 1200, tPeak: 1280, tEnd: 1400, fadeOutMs: 220, keycaps: ["↵"] }]
+                  },
+                  {
+                    id: "s2", durationMs: 3200, expectsTypedQuery: false, expectsProcessStage: false,
+                    phases: [
+                      { name: "summon", startMs: 0, endMs: 400 },
+                      { name: "input", startMs: 400, endMs: 1400 },
+                      { name: "process", startMs: 1400, endMs: 2200 },
+                      { name: "result", startMs: 2200, endMs: 3200 }
+                    ],
+                    keystrokes: []
+                  },
+                  {
+                    id: "s3", durationMs: 3200, expectsTypedQuery: false, expectsProcessStage: false,
+                    phases: [
+                      { name: "summon", startMs: 0, endMs: 400 },
+                      { name: "input", startMs: 400, endMs: 1400 },
+                      { name: "process", startMs: 1400, endMs: 2200 },
+                      { name: "result", startMs: 2200, endMs: 3200 }
+                    ],
+                    keystrokes: []
+                  }
+                ]
+              }),
+              seek(scIdx, t) {
+                const isIdle = t < 400;
+                const isIn = t >= 400 && t < 1400;
+                const isProc = t >= 1400 && t < 2200;
+                const isRes = t >= 2200;
+                if (isIn) {
+                  q.textContent = txt.slice(0, Math.max(1, Math.round(((t - 400) / 900) * txt.length)));
+                } else {
+                  q.textContent = (isProc || isRes) ? txt : "";
+                }
+                ph.textContent = "搜索…";
+                ph.style.display = q.textContent ? "none" : "inline";
+                tray.style.display = isIdle ? "block" : "none";
+                row2.style.display = isIn ? "flex" : "none";
+                proc.style.display = isProc ? "block" : "none";
+                res.style.display = isRes ? "block" : "none";
+                foot.style.display = isRes ? "flex" : "none";
+                ov.style.opacity = ((t >= 120 && t <= 360) || (t >= 1200 && t <= 1400)) ? "1" : "0";
+              }
+            };
+          </script>
+        </body></html>
+        """
+
+        let failures = try await PrototypeFidelityValidator.validate(
+            html: brokenProto,
+            baseURL: URL(fileURLWithPath: NSTemporaryDirectory()),
+            contextName: "backtest-13-clipboard-1796617042628.html"
+        )
+        XCTAssertTrue(failures.contains { $0.contains("G-16.A") && $0.contains("olive") }, "Expected olive surface rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.A") && $0.contains("rim") }, "Expected missing 1px glass rim rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.B") }, "Expected fake Unicode glyph / missing vector SVG rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.C") }, "Expected shrunk 30px mascot rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.D") && $0.contains("368px") }, "Expected shallow idle height rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.D") && $0.contains("102px") }, "Expected shallow compose height rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.D") && $0.contains(".bg-window") }, "Expected exposed .bg-window slab rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.E") }, "Expected duplicated query / missing 追问… / missing process footer rejection, got \(failures)")
+    }
+
     private static func minimalValidPrototypeHTML() -> String {
         """
         <!doctype html>
