@@ -771,6 +771,16 @@ def audit_html_file(rel_path: str, content: str) -> list[str]:
         if missing_11:
             v.append(f"[AG-HTML-11] {rel_path} missing 1:1 fidelity elements {missing_11}.")
 
+    # AG-HTML-12: Unhurried human-readable pacing, inter-scene 转幕 curtain, & speed/loop controls (Gate G-16.J)
+    if "window.__KOORO_FLOW__" in content:
+        missing_12 = [tok for tok in ("transitionDwellMs", "seekTransition", "sceneCurtainBanner", "loopModeBtn", "k-speed-btn") if tok not in content]
+        if missing_12:
+            v.append(f"[AG-HTML-12] {rel_path} missing smooth 转幕/speed controls {missing_12}.")
+        for dur_str in re.findall(r"durationMs\s*:\s*(\d+)", content):
+            if int(dur_str) < 9500:
+                v.append(f"[AG-HTML-12] {rel_path} has rushed scenario durationMs:{dur_str} (< 9500ms); must keep readable human pacing.")
+                break
+
     if "notch-island" in content or "dynamic-island" in content:
         if "#000000" not in content:
             v.append(f"[AG-DI-8] Dynamic Island in {rel_path} must fuse with pure #000000 black.")
@@ -1618,6 +1628,30 @@ def run_self_test() -> int:
         )
         out17b = json.loads(r.stdout)
         assert out17b["decision"] == "deny" and "AG-HTML-11" in out17b["reason"], f"17b failed: {out17b}"
+
+        # 18. Backtest Gate G-16.J: AG-HTML-12 blocks rushed playback (<9500ms) & missing scene curtain / speed controls
+        bad_rushed_html = """<!doctype html><html data-kooro-prototype="v1"><head><style>
+        :root {
+          --capi-launcher-width: 560px; --capi-launcher-idle-height: 368px;
+          --capi-radius-shell: 22px; --capi-radius-inner: 14px;
+          --capi-radius-icon-tile: 6px; --capi-radius-keycap: 5px;
+          --capi-search-font-size: 15.5px; --capi-panel-opaque: #252927; --capi-ink: #F5F7F6;
+        }
+        .kooro-launcher { width: 560px; background: rgba(19, 22, 25, 0.90); border: 1px solid rgba(255,255,255,0.18); backdrop-filter: blur(28px); }
+        .kooro-mascot-img { width: 36px; height: 36px; }
+        </style></head><body>
+        <div class="kooro-launcher"><img class="kooro-mascot-img" src="mascot_resting.png"><canvas class="kooro-mascot-canvas"></canvas>
+        <div class="kooro-search-input"></div><div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div>
+        <div class="kooro-agent-row2">后台 快答 追问…</div><div>未找到匹配应用 正在流式生成 命中 2 条本地记录</div>
+        <div class="kooro-fast-card"></div><div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div><div id="keystrokeProOverlay"></div></div>
+        <script>window.__KOORO_FLOW__={getSpec:()=>({scenarios:[{durationMs:6800,expectsProcessStage:true,phases:["summon","input","process","result"]}]})};</script></body></html>"""
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / ".private/rushed-flow.html"), "Content": bad_rushed_html}}},
+            tmp_root,
+        )
+        out18 = json.loads(r.stdout)
+        assert out18["decision"] == "deny" and "AG-HTML-12" in out18["reason"], f"18 failed: {out18}"
 
     print("AGENT_GUARD_SELFTEST_OK")
     return 0

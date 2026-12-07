@@ -928,6 +928,189 @@ final class TodayFeedbackBacktestTests: XCTestCase {
         XCTAssertTrue(failures.contains { $0.contains("G-16.I") }, "Expected missing Canvas / streaming rejection, got \(failures)")
     }
 
+    @MainActor
+    func testBacktest16_RushedPlaybackZeroSceneTransitionDwellAndMissingSpeedControlsRejected() async throws {
+        // Reproduces exact user feedback: "播放速度太快了，尤其是转幕，来不及看"
+        // (6800ms rushed scenario, 1700ms result dwell, 200ms 1-char flash, 460ms keycap flash,
+        // 0ms hard-cut 转幕 lacking #sceneCurtainBanner / transitionDwellMs / endFade / speed+loop controls)
+        let rushedHTML = """
+        <!doctype html>
+        <html lang="zh-CN" data-kooro-prototype="v1">
+        <head><meta charset="utf-8"><style>
+          * { box-sizing: border-box; }
+          :root {
+            --capi-launcher-width: 560px;
+            --capi-launcher-idle-height: 368px;
+            --capi-radius-shell: 22px;
+            --capi-radius-inner: 14px;
+            --capi-radius-icon-tile: 6px;
+            --capi-radius-keycap: 5px;
+            --capi-search-font-size: 15.5px;
+            --capi-panel-opaque: #252927;
+            --capi-ink: #F5F7F6;
+          }
+          .kooro-launcher {
+            width: var(--capi-launcher-width);
+            border-radius: var(--capi-radius-shell);
+            background: rgba(19, 22, 25, 0.90);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            color: var(--capi-ink);
+            padding: 8px 0;
+            position: absolute;
+            left: 50%;
+            top: 44px;
+            transform: translateX(-50%);
+          }
+          .kooro-search-well { padding: 10px 18px; }
+          .k-well-row1 { height: 30px; display: flex; align-items: center; }
+          .kooro-mascot-wrap { width: 30px; height: 30px; display: inline-flex; position: relative; }
+          .kooro-mascot-img { width: 36px; height: 36px; opacity: 0.001; position: absolute; }
+          .kooro-mascot-canvas { width: 36px; height: 36px; display: block; }
+          .kooro-search-input { font-size: var(--capi-search-font-size); }
+          .k-placeholder { font-size: var(--capi-search-font-size); }
+          .kooro-clipboard-pill, .k-route-opt, .k-menu-pill, .k-send-circle { display: inline-flex; align-items: center; }
+          .kooro-agent-row2 { margin-top: 8px; height: 26px; display: none; }
+          .k-idle-tray { height: 300px; display: block; }
+          .k-empty-match { height: 300px; display: none; }
+          .k-settled-q { font-size: 13px; }
+          .kooro-fast-card { border-radius: var(--capi-radius-inner); }
+          #keystrokeProOverlay { opacity: 0; }
+        </style></head>
+        <body>
+          <div class="kooro-launcher" id="launcherEl">
+            <div class="kooro-search-well">
+              <div class="k-well-row1">
+                <div class="kooro-mascot-wrap"><img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro"><canvas class="kooro-mascot-canvas" id="mascotCanvas" width="72" height="72"></canvas></div>
+                <div class="kooro-search-input" id="queryEl"></div>
+                <span class="k-placeholder" id="phEl">搜索…</span>
+                <div class="kooro-clipboard-pill" id="clipEl"><svg width="10" height="10"></svg><span>剪贴板 ⇧⌘V</span></div>
+              </div>
+              <div class="kooro-agent-row2" id="row2El">
+                <span class="k-route-opt active" id="rBg"><svg width="10" height="10"></svg><span>后台</span></span>
+                <span class="k-route-opt" id="rFast"><svg width="10" height="10"></svg><span>快答</span></span>
+                <span class="k-menu-pill"><svg width="10" height="10"></svg><span>Antigravity · Gemini 4 Neon</span></span>
+                <span class="k-menu-pill"><svg width="10" height="10"></svg><span>Auto</span></span>
+                <span class="k-send-circle"><svg width="10" height="10"></svg></span>
+              </div>
+            </div>
+            <div class="k-idle-tray" id="trayEl"></div>
+            <div class="k-empty-match" id="emptyEl"><div>未找到匹配应用</div></div>
+            <div class="kooro-process-active" id="procEl" style="display:none;">
+              <div id="procSkel">loading</div>
+              <div id="procStream" style="display:none;"><div>正在流式生成</div><div id="streamBodyEl"></div></div>
+            </div>
+            <div id="fastStageEl" style="display:none;">
+              <div class="k-settled-q">刚才看的云服务报价是多少</div>
+              <div class="k-settled-meta">命中 2 条本地记录</div>
+              <div class="kooro-fast-card" id="resEl">answer</div>
+            </div>
+            <div class="kooro-stage-footer" id="footEl" style="display:none;">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
+          </div>
+          <div id="keystrokeProOverlay"><span class="kp-keycap">⌘</span><span class="kp-keycap">⌘</span></div>
+          <script>
+            const launcherEl = document.getElementById("launcherEl");
+            const q = document.getElementById("queryEl");
+            const ph = document.getElementById("phEl");
+            const clip = document.getElementById("clipEl");
+            const tray = document.getElementById("trayEl");
+            const empty = document.getElementById("emptyEl");
+            const row2 = document.getElementById("row2El");
+            const rBg = document.getElementById("rBg");
+            const rFast = document.getElementById("rFast");
+            const proc = document.getElementById("procEl");
+            const procSkel = document.getElementById("procSkel");
+            const procStream = document.getElementById("procStream");
+            const streamBodyEl = document.getElementById("streamBodyEl");
+            const res = document.getElementById("fastStageEl");
+            const foot = document.getElementById("footEl");
+            const ov = document.getElementById("keystrokeProOverlay");
+            const mctx = document.getElementById("mascotCanvas").getContext("2d");
+            mctx.fillStyle = "#ECEAE3"; mctx.fillRect(10, 10, 52, 52);
+            const txt = "刚才看的云服务报价是多少";
+            window.__KOORO_FLOW__ = {
+              getSpec: () => ({
+                scenarios: [0, 1, 2, 3].map(idx => ({
+                  id: "rushed-" + idx,
+                  durationMs: 6800,
+                  openDocAtMs: idx === 2 ? 6000 : null,
+                  expectsTypedQuery: idx < 3,
+                  expectsProcessStage: idx < 3,
+                  expectsDeleteZeroFlash: idx === 3,
+                  phases: [
+                    { name: "summon", startMs: 0, endMs: 850 },
+                    { name: "input", startMs: 850, endMs: 3600 },
+                    { name: "process", startMs: 3600, endMs: 5100 },
+                    { name: "result", startMs: 5100, endMs: 6800 }
+                  ],
+                  keystrokes: idx % 2 === 0
+                    ? [
+                        { tStart: 120, tPeak: 220, tEnd: 360, fadeOutMs: 220, keycaps: ["⌘", "⌘"] },
+                        { tStart: 3200, tPeak: 3340, tEnd: 3480, fadeOutMs: 180, keycaps: ["⌘", "↵"] }
+                      ]
+                    : [
+                        { tStart: 120, tPeak: 220, tEnd: 360, fadeOutMs: 220, keycaps: ["⌘", "⌘"] },
+                        { tStart: 2700, tPeak: 2820, tEnd: 2940, fadeOutMs: 160, keycaps: ["⇥"] },
+                        { tStart: 3300, tPeak: 3420, tEnd: 3560, fadeOutMs: 180, keycaps: ["↵"] }
+                      ]
+                }))
+              }),
+              seek(scIdx, t) {
+                launcherEl.style.opacity = "1";
+                launcherEl.style.transform = "translateX(-50%)";
+                const isZeroFlash = scIdx === 3;
+                const isIdle = t < 850 || (isZeroFlash && t >= 3600);
+                const isIn = t >= 850 && t < 3600;
+                const isProc = !isZeroFlash && t >= 3600 && t < 5100;
+                const isRes = !isZeroFlash && t >= 5100;
+                if (isIn) {
+                  if (t < 1050) q.textContent = "刚";
+                  else q.textContent = txt.slice(0, Math.max(2, Math.round(((t - 1050) / 2000) * txt.length)));
+                } else {
+                  q.textContent = "";
+                }
+                const qLen = q.textContent.length;
+                const isComp = isIn && qLen >= 2;
+                const isFast = scIdx === 1 && t >= 2820;
+                rBg.classList.toggle("active", !isFast);
+                rFast.classList.toggle("active", isFast);
+                ph.textContent = (isProc || isRes) ? "追问…" : "搜索…";
+                ph.style.display = qLen > 0 ? "none" : "inline";
+                clip.style.display = isIdle ? "inline-flex" : "none";
+                tray.style.display = isIdle ? "block" : "none";
+                empty.style.display = (isIn && qLen === 1) ? "block" : "none";
+                row2.style.display = isComp ? "flex" : "none";
+                proc.style.display = isProc ? "block" : "none";
+                const isStrm = isProc && t >= 4300;
+                procSkel.style.display = isStrm ? "none" : "block";
+                procStream.style.display = isStrm ? "block" : "none";
+                if (isStrm) streamBodyEl.textContent = "流式生成本地记忆检索结果".slice(0, Math.max(3, Math.round(((t - 4300) / 700) * 12)));
+                res.style.display = isRes ? "block" : "none";
+                foot.style.display = (isProc || isRes) ? "flex" : "none";
+                ov.style.opacity = ((t >= 120 && t <= 360) || (scIdx % 2 === 0 && t >= 3200 && t <= 3480) || (scIdx % 2 === 1 && ((t >= 2700 && t <= 2940) || (t >= 3300 && t <= 3560)))) ? "1" : "0";
+              }
+            };
+          </script>
+        </body></html>
+        """
+
+        let failures = try await PrototypeFidelityValidator.validate(
+            html: rushedHTML,
+            baseURL: URL(fileURLWithPath: NSTemporaryDirectory()),
+            contextName: "backtest-16-rushed-playback.html"
+        )
+        XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("sceneCurtainBanner") }, "Expected missing 转幕 curtain banner rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("k-speed-btn") }, "Expected missing speed controls rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("loopModeBtn") }, "Expected missing loop toggle rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("transitionDwellMs") }, "Expected 0ms transition dwell rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("seekTransition") }, "Expected missing seekTransition bridge rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("durationMs") }, "Expected rushed scenario durationMs rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("result hold") }, "Expected rushed result dwell rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("opened doc dwell") }, "Expected rushed opened-doc dwell rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("hold+fade") }, "Expected fleeting keycap duration rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("未找到匹配应用") }, "Expected fleeting 1-char emptyMatch rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("softly dissolve") }, "Expected hard-cut end-of-scene rejection, got \(failures)")
+    }
+
     private static func minimalValidPrototypeHTML() -> String {
         """
         <!doctype html>
