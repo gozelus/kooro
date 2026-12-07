@@ -827,13 +827,16 @@ final class TodayFeedbackBacktestTests: XCTestCase {
           .kooro-clipboard-pill, .k-route-opt, .k-menu-pill, .k-send-circle { display: inline-flex; align-items: center; }
           .kooro-agent-row2 { margin-top: 8px; height: 26px; display: none; }
           .k-idle-tray { height: 300px; display: block; }
-          .k-settled-q { font-size: 15px; }
-          .kooro-fast-card { border-radius: var(--capi-radius-inner); }
+          .k-user-bubble { border-radius: var(--capi-radius-inner); background: rgba(255,255,255,0.14); font-size: 13.5px; }
+          .k-agent-turn { display: flex; gap: 10px; }
+          .k-agent-answer { font-size: 13.5px; background: transparent; border: 0; }
+          .kooro-agent-thread { max-height: 248px; overflow-y: auto; }
+          .k-followup-composer { display: flex; flex-direction: column; }
           #keystrokeProOverlay { opacity: 0; }
         </style></head>
         <body>
           <div class="kooro-launcher" id="launcherEl">
-            <div class="kooro-search-well">
+            <div class="kooro-search-well" id="searchWellEl">
               <div class="k-well-row1">
                 <div class="kooro-mascot-wrap"><img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro"></div>
                 <div class="kooro-search-input" id="queryEl"></div>
@@ -841,33 +844,34 @@ final class TodayFeedbackBacktestTests: XCTestCase {
                 <div class="kooro-clipboard-pill" id="clipEl"><svg width="10" height="10"></svg><span>剪贴板 ⇧⌘V</span></div>
               </div>
               <div class="kooro-agent-row2" id="row2El">
-                <span class="k-route-opt"><svg width="10" height="10"></svg><span>后台</span></span>
-                <span class="k-route-opt active"><svg width="10" height="10"></svg><span>快答</span></span>
+                <span class="k-route-opt" id="rBg"><svg width="10" height="10"></svg><span>后台</span></span>
+                <span class="k-route-opt active" id="rFast"><svg width="10" height="10"></svg><span>快答</span></span>
                 <span class="k-menu-pill"><svg width="10" height="10"></svg><span>Claude</span></span>
                 <span class="k-menu-pill"><svg width="10" height="10"></svg><span>Auto</span></span>
                 <span class="k-send-circle"><svg width="10" height="10"></svg></span>
               </div>
             </div>
             <div class="k-idle-tray" id="trayEl"></div>
-            <div class="kooro-process-active" id="procEl" style="display:none;">loading</div>
-            <div id="fastStageEl" style="display:none;">
-              <div class="k-settled-q">刚才看的云服务报价是多少</div>
-              <div class="k-settled-meta">本机定位天气 + 编造解释文案</div>
-              <div class="kooro-fast-card" id="resEl">answer</div>
+            <div class="k-fast-stage" id="fastStageEl" style="display:none;">
+              <div class="kooro-agent-thread">
+                <div class="k-turn">
+                  <div><div class="k-user-bubble">今天天气怎么样</div></div>
+                  <div class="k-agent-turn"><div class="k-agent-answer"><span id="ansTxt">21°C 多云</span><span class="k-stream-caret" id="caretEl"></span></div></div>
+                </div>
+              </div>
+              <div class="k-followup-composer"><svg width="10" height="10"></svg><span class="k-followup-input" id="fIn"></span><span class="k-placeholder" id="fPh">追问…</span></div>
+              <div class="kooro-stage-footer" id="footEl">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
             </div>
-            <div class="kooro-stage-footer" id="footEl" style="display:none;">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
           </div>
           <div id="keystrokeProOverlay"><span class="kp-keycap">⌘</span><span class="kp-keycap">⌘</span></div>
           <script>
-            const launcherEl = document.getElementById("launcherEl");
             const q = document.getElementById("queryEl");
             const ph = document.getElementById("phEl");
             const clip = document.getElementById("clipEl");
             const tray = document.getElementById("trayEl");
             const row2 = document.getElementById("row2El");
-            const proc = document.getElementById("procEl");
-            const res = document.getElementById("fastStageEl");
-            const foot = document.getElementById("footEl");
+            const fastEl = document.getElementById("fastStageEl");
+            const fPh = document.getElementById("fPh");
             const ov = document.getElementById("keystrokeProOverlay");
             const txt = "今天天气怎么样需要带伞吗";
             window.__KOORO_FLOW__ = {
@@ -889,22 +893,20 @@ final class TodayFeedbackBacktestTests: XCTestCase {
               seek(scIdx, t) {
                 const isIdle = t < 400;
                 const isIn = t >= 400 && t < 1400;
-                const isProc = t >= 1400 && t < 2200;
-                const isRes = t >= 2200;
+                const isFast = t >= 1400;
                 if (isIn) {
                   q.textContent = txt.slice(0, Math.max(1, Math.round(((t - 400) / 900) * txt.length)));
                 } else {
                   q.textContent = "";
                 }
-                ph.textContent = (isProc || isRes) ? "追问…" : "搜索…";
+                ph.textContent = "搜索…";
                 ph.style.display = q.textContent ? "none" : "inline";
+                fPh.style.display = "inline";
                 clip.style.display = isIdle ? "inline-flex" : "none";
                 tray.style.display = (isIdle || (t >= 1100 && t < 1200)) ? "block" : "none";
                 if (t >= 1100 && t < 1200) tray.style.height = "152px"; else tray.style.height = "300px";
                 row2.style.display = isIn ? "flex" : "none";
-                proc.style.display = isProc ? "block" : "none";
-                res.style.display = isRes ? "block" : "none";
-                foot.style.display = (isProc || isRes) ? "flex" : "none";
+                fastEl.style.display = isFast ? "flex" : "none";
                 ov.style.opacity = ((t >= 120 && t <= 360) || (t >= 1200 && t <= 1400)) ? "1" : "0";
               }
             };
@@ -919,12 +921,9 @@ final class TodayFeedbackBacktestTests: XCTestCase {
         )
         XCTAssertTrue(failures.contains { $0.contains("G-16.F") && $0.contains("scale") }, "Expected scale(0.97) rejection, got \(failures)")
         XCTAssertTrue(failures.contains { $0.contains("G-16.F") && $0.contains("Engine · Model") }, "Expected missing Engine · Model rejection, got \(failures)")
-        XCTAssertTrue(failures.contains { $0.contains("G-16.F") && $0.contains("13px") }, "Expected wrong .k-settled-q font size rejection, got \(failures)")
-        XCTAssertTrue(failures.contains { $0.contains("G-16.F") && $0.contains("命中") }, "Expected invented settled meta subline rejection, got \(failures)")
         XCTAssertTrue(failures.contains { $0.contains("G-16.G") && $0.contains("emptyAppMatchView") }, "Expected missing emptyMatch rejection, got \(failures)")
         XCTAssertTrue(failures.contains { $0.contains("G-16.G") && $0.contains("intermediate") }, "Expected intermediate resize height rejection, got \(failures)")
-        XCTAssertTrue(failures.contains { $0.contains("G-16.H") && $0.contains("Tab") }, "Expected plain Return auto-快答 rejection, got \(failures)")
-        XCTAssertTrue(failures.contains { $0.contains("G-16.H") && $0.contains("后台") }, "Expected non-default 快答 start rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.H") && $0.contains("快答") }, "Expected wrong default route order rejection, got \(failures)")
         XCTAssertTrue(failures.contains { $0.contains("G-16.I") }, "Expected missing Canvas / streaming rejection, got \(failures)")
     }
 
@@ -972,13 +971,16 @@ final class TodayFeedbackBacktestTests: XCTestCase {
           .kooro-agent-row2 { margin-top: 8px; height: 26px; display: none; }
           .k-idle-tray { height: 300px; display: block; }
           .k-empty-match { height: 300px; display: none; }
-          .k-settled-q { font-size: 13px; }
-          .kooro-fast-card { border-radius: var(--capi-radius-inner); }
+          .k-user-bubble { border-radius: var(--capi-radius-inner); background: rgba(255,255,255,0.14); font-size: 13.5px; }
+          .k-agent-turn { display: flex; gap: 10px; }
+          .k-agent-answer { font-size: 13.5px; background: transparent; border: 0; }
+          .kooro-agent-thread { max-height: 248px; overflow-y: auto; }
+          .k-followup-composer { display: flex; flex-direction: column; }
           #keystrokeProOverlay { opacity: 0; }
         </style></head>
         <body>
           <div class="kooro-launcher" id="launcherEl">
-            <div class="kooro-search-well">
+            <div class="kooro-search-well" id="searchWellEl">
               <div class="k-well-row1">
                 <div class="kooro-mascot-wrap"><img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro"><canvas class="kooro-mascot-canvas" id="mascotCanvas" width="72" height="72"></canvas></div>
                 <div class="kooro-search-input" id="queryEl"></div>
@@ -986,8 +988,8 @@ final class TodayFeedbackBacktestTests: XCTestCase {
                 <div class="kooro-clipboard-pill" id="clipEl"><svg width="10" height="10"></svg><span>剪贴板 ⇧⌘V</span></div>
               </div>
               <div class="kooro-agent-row2" id="row2El">
-                <span class="k-route-opt active" id="rBg"><svg width="10" height="10"></svg><span>后台</span></span>
-                <span class="k-route-opt" id="rFast"><svg width="10" height="10"></svg><span>快答</span></span>
+                <span class="k-route-opt active" id="rFast"><svg width="10" height="10"></svg><span>快答</span></span>
+                <span class="k-route-opt" id="rBg"><svg width="10" height="10"></svg><span>后台</span></span>
                 <span class="k-menu-pill"><svg width="10" height="10"></svg><span>Antigravity · Gemini 4 Neon</span></span>
                 <span class="k-menu-pill"><svg width="10" height="10"></svg><span>Auto</span></span>
                 <span class="k-send-circle"><svg width="10" height="10"></svg></span>
@@ -995,34 +997,33 @@ final class TodayFeedbackBacktestTests: XCTestCase {
             </div>
             <div class="k-idle-tray" id="trayEl"></div>
             <div class="k-empty-match" id="emptyEl"><div>未找到匹配应用</div></div>
-            <div class="kooro-process-active" id="procEl" style="display:none;">
-              <div id="procSkel">loading</div>
-              <div id="procStream" style="display:none;"><div>正在流式生成</div><div id="streamBodyEl"></div></div>
+            <div id="fastStageEl" class="k-fast-stage" style="display:none;">
+              <div class="kooro-agent-thread">
+                <div class="k-turn">
+                  <div><div class="k-user-bubble">刚才看的云服务报价是多少</div></div>
+                  <div class="k-agent-turn"><div class="k-agent-answer"><span id="ansTxt"></span><span class="k-stream-caret" id="caretEl"></span></div></div>
+                </div>
+              </div>
+              <div class="k-followup-composer"><svg width="10" height="10"></svg><span class="k-followup-input" id="fIn"></span><span class="k-placeholder" id="fPh">追问…</span></div>
+              <div class="kooro-stage-footer" id="footEl">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
             </div>
-            <div id="fastStageEl" style="display:none;">
-              <div class="k-settled-q">刚才看的云服务报价是多少</div>
-              <div class="k-settled-meta">命中 2 条本地记录</div>
-              <div class="kooro-fast-card" id="resEl">answer</div>
-            </div>
-            <div class="kooro-stage-footer" id="footEl" style="display:none;">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
           </div>
           <div id="keystrokeProOverlay"><span class="kp-keycap">⌘</span><span class="kp-keycap">⌘</span></div>
           <script>
             const launcherEl = document.getElementById("launcherEl");
+            const searchWellEl = document.getElementById("searchWellEl");
             const q = document.getElementById("queryEl");
             const ph = document.getElementById("phEl");
             const clip = document.getElementById("clipEl");
             const tray = document.getElementById("trayEl");
             const empty = document.getElementById("emptyEl");
             const row2 = document.getElementById("row2El");
-            const rBg = document.getElementById("rBg");
             const rFast = document.getElementById("rFast");
-            const proc = document.getElementById("procEl");
-            const procSkel = document.getElementById("procSkel");
-            const procStream = document.getElementById("procStream");
-            const streamBodyEl = document.getElementById("streamBodyEl");
-            const res = document.getElementById("fastStageEl");
-            const foot = document.getElementById("footEl");
+            const rBg = document.getElementById("rBg");
+            const fastEl = document.getElementById("fastStageEl");
+            const ansTxt = document.getElementById("ansTxt");
+            const caretEl = document.getElementById("caretEl");
+            const fPh = document.getElementById("fPh");
             const ov = document.getElementById("keystrokeProOverlay");
             const mctx = document.getElementById("mascotCanvas").getContext("2d");
             mctx.fillStyle = "#ECEAE3"; mctx.fillRect(10, 10, 52, 52);
@@ -1042,16 +1043,10 @@ final class TodayFeedbackBacktestTests: XCTestCase {
                     { name: "process", startMs: 3600, endMs: 5100 },
                     { name: "result", startMs: 5100, endMs: 6800 }
                   ],
-                  keystrokes: idx % 2 === 0
-                    ? [
-                        { tStart: 120, tPeak: 220, tEnd: 360, fadeOutMs: 220, keycaps: ["⌘", "⌘"] },
-                        { tStart: 3200, tPeak: 3340, tEnd: 3480, fadeOutMs: 180, keycaps: ["⌘", "↵"] }
-                      ]
-                    : [
-                        { tStart: 120, tPeak: 220, tEnd: 360, fadeOutMs: 220, keycaps: ["⌘", "⌘"] },
-                        { tStart: 2700, tPeak: 2820, tEnd: 2940, fadeOutMs: 160, keycaps: ["⇥"] },
-                        { tStart: 3300, tPeak: 3420, tEnd: 3560, fadeOutMs: 180, keycaps: ["↵"] }
-                      ]
+                  keystrokes: [
+                    { tStart: 120, tPeak: 220, tEnd: 360, fadeOutMs: 220, keycaps: ["⌘", "⌘"] },
+                    { tStart: 3300, tPeak: 3420, tEnd: 3560, fadeOutMs: 180, keycaps: ["↵"] }
+                  ]
                 }))
               }),
               seek(scIdx, t) {
@@ -1060,33 +1055,39 @@ final class TodayFeedbackBacktestTests: XCTestCase {
                 const isZeroFlash = scIdx === 3;
                 const isIdle = t < 850 || (isZeroFlash && t >= 3600);
                 const isIn = t >= 850 && t < 3600;
-                const isProc = !isZeroFlash && t >= 3600 && t < 5100;
-                const isRes = !isZeroFlash && t >= 5100;
-                if (isIn) {
-                  if (t < 1050) q.textContent = "刚";
-                  else q.textContent = txt.slice(0, Math.max(2, Math.round(((t - 1050) / 2000) * txt.length)));
-                } else {
+                const isFast = !isZeroFlash && t >= 3600;
+                if (isFast) {
+                  searchWellEl.style.display = "none";
+                  fastEl.style.display = "flex";
                   q.textContent = "";
+                  if (t < 3950) { ansTxt.textContent = ""; caretEl.style.display = "block"; }
+                  else if (t < 5100) {
+                    ansTxt.textContent = "高出 ¥3.5 万/年：刚才报价高于上限。".slice(0, Math.max(3, Math.round(((t - 3950) / 1100) * 18)));
+                    caretEl.style.display = "inline-block";
+                  } else {
+                    ansTxt.textContent = "高出 ¥3.5 万/年：刚才报价高于上限。";
+                    caretEl.style.display = "none";
+                  }
+                } else {
+                  searchWellEl.style.display = "block";
+                  fastEl.style.display = "none";
+                  if (isIn) {
+                    if (t < 1050) q.textContent = "刚";
+                    else q.textContent = txt.slice(0, Math.max(2, Math.round(((t - 1050) / 2000) * txt.length)));
+                  } else {
+                    q.textContent = "";
+                  }
+                  const qLen = q.textContent.length;
+                  const isComp = isIn && qLen >= 2;
+                  rFast.classList.add("active"); rBg.classList.remove("active");
+                  ph.textContent = "搜索…"; ph.style.display = qLen > 0 ? "none" : "inline";
+                  fPh.style.display = "inline";
+                  clip.style.display = isIdle ? "inline-flex" : "none";
+                  tray.style.display = isIdle ? "block" : "none";
+                  empty.style.display = (isIn && qLen === 1) ? "block" : "none";
+                  row2.style.display = isComp ? "flex" : "none";
                 }
-                const qLen = q.textContent.length;
-                const isComp = isIn && qLen >= 2;
-                const isFast = scIdx === 1 && t >= 2820;
-                rBg.classList.toggle("active", !isFast);
-                rFast.classList.toggle("active", isFast);
-                ph.textContent = (isProc || isRes) ? "追问…" : "搜索…";
-                ph.style.display = qLen > 0 ? "none" : "inline";
-                clip.style.display = isIdle ? "inline-flex" : "none";
-                tray.style.display = isIdle ? "block" : "none";
-                empty.style.display = (isIn && qLen === 1) ? "block" : "none";
-                row2.style.display = isComp ? "flex" : "none";
-                proc.style.display = isProc ? "block" : "none";
-                const isStrm = isProc && t >= 4300;
-                procSkel.style.display = isStrm ? "none" : "block";
-                procStream.style.display = isStrm ? "block" : "none";
-                if (isStrm) streamBodyEl.textContent = "流式生成本地记忆检索结果".slice(0, Math.max(3, Math.round(((t - 4300) / 700) * 12)));
-                res.style.display = isRes ? "block" : "none";
-                foot.style.display = (isProc || isRes) ? "flex" : "none";
-                ov.style.opacity = ((t >= 120 && t <= 360) || (scIdx % 2 === 0 && t >= 3200 && t <= 3480) || (scIdx % 2 === 1 && ((t >= 2700 && t <= 2940) || (t >= 3300 && t <= 3560)))) ? "1" : "0";
+                ov.style.opacity = ((t >= 120 && t <= 360) || (t >= 3300 && t <= 3560)) ? "1" : "0";
               }
             };
           </script>
@@ -1109,6 +1110,162 @@ final class TodayFeedbackBacktestTests: XCTestCase {
         XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("hold+fade") }, "Expected fleeting keycap duration rejection, got \(failures)")
         XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("未找到匹配应用") }, "Expected fleeting 1-char emptyMatch rejection, got \(failures)")
         XCTAssertTrue(failures.contains { $0.contains("G-16.J") && $0.contains("softly dissolve") }, "Expected hard-cut end-of-scene rejection, got \(failures)")
+    }
+
+    @MainActor
+    func testBacktest17_SelfExplanatoryStreamingUIAndUpsideDownBoxedAgentFlowRejected() async throws {
+        // Reproduces exact user feedback (`clipboard-1796628577112.png`):
+        // 1) Self-explanatory UI labels ("正在流式生成", "命中 2 条本地记录", "正在思考…", "实时输出流", .logic-grid pitch cards)
+        // 2) Upside-down fast stage ("追问…" above question), vanishing question behind skeleton bars,
+        //    and box-in-box prose wrapping instead of direct-on-glass conversational thread.
+        let badFastStage = """
+        struct LauncherFastStageView: View {
+            var body: some View {
+                VStack {
+                    shimmerSkeleton()
+                    Text("正在流式生成")
+                    Text("命中 \\(count) 条本地记录")
+                    ScrollableOrFitMarkdownCard(markdown: model.assistantAnswerMarkdown)
+                }
+            }
+        }
+        """
+        let badRoot = """
+        struct RootLauncherView: View {
+            var body: some View {
+                VStack(spacing: 0) {
+                    LauncherSearchWellView(model: model, palette: palette, surface: surface)
+                    LauncherFastStageView(model: model, surface: surface)
+                }
+            }
+        }
+        """
+        let badWell = """
+        struct LauncherSearchWellView: View {
+            func routeSelectorGroup() -> some View {
+                HStack {
+                    routeOptionButton(title: "后台", symbol: "desktopcomputer", route: .background)
+                    routeOptionButton(title: "快答", symbol: "bolt", route: .fastAnswer)
+                }
+            }
+        }
+        """
+        let badCockpit = """
+        struct MenuBarCockpitView: View {
+            var body: some View { Text("正在思考…") }
+        }
+        """
+        let badModel = """
+        final class CapiAppModel {
+            var launcherAgentRoute: LauncherAgentRoute = .background
+        }
+        """
+
+        let swiftFailures = UIUXPhilosophyGateTests.validatePersonalAgentConversationalStageAndZeroExplanatoryUI(
+            viewSources: [
+                "Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift": badFastStage,
+                "Sources/Capi/Views/RootLauncherView.swift": badRoot,
+                "Sources/Capi/Views/Launcher/LauncherSearchWellView.swift": badWell,
+                "Sources/Capi/Views/Assistant/MenuBarCockpitView.swift": badCockpit
+            ],
+            modelSource: badModel
+        )
+        XCTAssertTrue(swiftFailures.contains { $0.contains("正在流式生成") }, "Got \(swiftFailures)")
+        XCTAssertTrue(swiftFailures.contains { $0.contains("正在思考…") }, "Got \(swiftFailures)")
+        XCTAssertTrue(swiftFailures.contains { $0.contains("fastAnswer") }, "Got \(swiftFailures)")
+        XCTAssertTrue(swiftFailures.contains { $0.contains("fastConversationHistory") }, "Got \(swiftFailures)")
+        XCTAssertTrue(swiftFailures.contains { $0.contains("shimmerSkeleton") }, "Got \(swiftFailures)")
+        XCTAssertTrue(swiftFailures.contains { $0.contains("ScrollableOrFitMarkdownCard") }, "Got \(swiftFailures)")
+        XCTAssertTrue(swiftFailures.contains { $0.contains("above LauncherSearchWellView") }, "Got \(swiftFailures)")
+        XCTAssertTrue(swiftFailures.contains { $0.contains(".fastAnswer (快答) first") }, "Got \(swiftFailures)")
+
+        // Part B: Broken upside-down boxed self-explanatory HTML prototype in live WKWebView
+        let badMetaHTML = """
+        <!doctype html>
+        <html lang="zh-CN" data-kooro-prototype="v1">
+        <head><meta charset="utf-8"><style>
+          * { box-sizing: border-box; }
+          :root {
+            --capi-launcher-width: 560px;
+            --capi-launcher-idle-height: 368px;
+            --capi-radius-shell: 22px;
+            --capi-radius-inner: 14px;
+            --capi-radius-icon-tile: 6px;
+            --capi-radius-keycap: 5px;
+            --capi-search-font-size: 15.5px;
+            --capi-panel-opaque: #252927;
+            --capi-ink: #F5F7F6;
+          }
+          .kooro-launcher {
+            width: var(--capi-launcher-width);
+            border-radius: var(--capi-radius-shell);
+            background: rgba(19, 22, 25, 0.90);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            color: var(--capi-ink);
+            position: absolute; left: 50%; top: 44px; transform: translateX(-50%);
+          }
+          .kooro-search-well { padding: 10px 18px; }
+          .k-well-row1 { height: 30px; display: flex; align-items: center; }
+          .kooro-mascot-wrap { width: 30px; height: 30px; display: inline-flex; }
+          .kooro-mascot-img { width: 36px; height: 36px; }
+          .kooro-search-input { font-size: var(--capi-search-font-size); }
+          .k-user-bubble { border-radius: var(--capi-radius-inner); background: rgba(255,255,255,0.14); }
+          .k-agent-answer { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); padding: 11px; }
+          #keystrokeProOverlay { opacity: 0; }
+        </style></head>
+        <body>
+          <div class="kooro-launcher" id="launcherEl">
+            <div class="kooro-search-well"><div class="k-well-row1"><div class="kooro-mascot-wrap"><img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro"></div><div class="kooro-search-input" id="qEl"></div><span class="k-placeholder">搜索…</span></div></div>
+            <div class="k-fast-stage" id="fastEl" style="display:flex; flex-direction:column;">
+              <div class="k-followup-composer" id="followUpTop"><span class="k-followup-input"></span><span class="k-placeholder">追问…</span></div>
+              <div class="kooro-agent-thread">
+                <div class="k-turn">
+                  <div class="k-user-bubble" id="uBubble" style="display:none;"></div>
+                  <div class="k-agent-turn"><div class="k-agent-answer" id="ansEl">正在流式生成 ··· 命中 2 条本地记录</div><span class="k-stream-caret"></span></div>
+                </div>
+              </div>
+              <div class="kooro-stage-footer">Esc ⌘K</div>
+            </div>
+          </div>
+          <div class="logic-grid"><div class="logic-card">102pt Compose ⇄ 368pt Idle 零闪烁删空 · 全程零抢焦点</div></div>
+          <div id="keystrokeProOverlay"><span class="kp-keycap">⌘</span><span class="kp-keycap">⌘</span></div>
+          <script>
+            const uB = document.getElementById("uBubble");
+            const ans = document.getElementById("ansEl");
+            window.__KOORO_FLOW__ = {
+              getSpec: () => ({
+                scenarios: [0,1,2,3].map(idx => ({
+                  id: "meta-" + idx, durationMs: 10000, expectsTypedQuery: false, expectsProcessStage: idx === 0,
+                  phases: [
+                    { name: "summon", startMs: 0, endMs: 1000 },
+                    { name: "input", startMs: 1000, endMs: 3000 },
+                    { name: "process", startMs: 3000, endMs: 6000 },
+                    { name: "result", startMs: 6000, endMs: 10000 }
+                  ],
+                  keystrokes: [{ tStart: 150, tPeak: 350, tEnd: 650, fadeOutMs: 280, keycaps: ["⌘","⌘"] }, { tStart: 2400, tPeak: 2600, tEnd: 2900, fadeOutMs: 260, keycaps: ["↵"] }]
+                }))
+              }),
+              seek(scIdx, t) {
+                uB.style.display = t >= 6000 ? "block" : "none";
+                uB.textContent = "今天天气怎么样";
+                ans.textContent = t >= 3000 ? "上海 21°C 多云转小雨" : "";
+              }
+            };
+          </script>
+        </body></html>
+        """
+
+        let htmlFailures = try await PrototypeFidelityValidator.validate(
+            html: badMetaHTML,
+            baseURL: URL(fileURLWithPath: NSTemporaryDirectory()),
+            contextName: "backtest-17-clipboard-1796628577112.html"
+        )
+        XCTAssertTrue(htmlFailures.contains { $0.contains("G-16.K") && $0.contains("正在流式生成") }, "Got \(htmlFailures)")
+        XCTAssertTrue(htmlFailures.contains { $0.contains("G-16.K") && $0.contains("条本地记录") }, "Got \(htmlFailures)")
+        XCTAssertTrue(htmlFailures.contains { $0.contains("G-16.K") && $0.contains("logic-grid") }, "Got \(htmlFailures)")
+        XCTAssertTrue(htmlFailures.contains { $0.contains("G-16.K") && $0.contains("directly on single-sheet glass") }, "Got \(htmlFailures)")
+        XCTAssertTrue(htmlFailures.contains { $0.contains("G-16.K") && $0.contains("vanished") }, "Got \(htmlFailures)")
+        XCTAssertTrue(htmlFailures.contains { $0.contains("G-16.K") && $0.contains("chronological") }, "Got \(htmlFailures)")
     }
 
     private static func minimalValidPrototypeHTML() -> String {
@@ -1134,7 +1291,8 @@ final class TodayFeedbackBacktestTests: XCTestCase {
             color: var(--capi-ink);
           }
           .kooro-search-input { font-size: var(--capi-search-font-size); }
-          .kooro-fast-card { border-radius: var(--capi-radius-inner); }
+          .k-user-bubble { border-radius: var(--capi-radius-inner); }
+          .k-agent-answer { background: transparent; border: 0; }
           #keystrokeProOverlay { opacity: 0; }
         </style></head>
         <body>
@@ -1143,11 +1301,18 @@ final class TodayFeedbackBacktestTests: XCTestCase {
               <img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro">
               <div class="kooro-search-input" id="queryEl"></div>
               <div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div>
-              <div class="kooro-agent-row2">后台 快答 Claude Auto</div>
+              <div class="kooro-agent-row2">快答 后台 Claude Auto</div>
             </div>
-            <div class="kooro-process-active" id="processEl" style="display:none;"></div>
-            <div class="kooro-fast-card" id="resultEl" style="display:none;"></div>
-            <div class="kooro-stage-footer">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
+            <div class="k-fast-stage">
+              <div class="kooro-agent-thread">
+                <div class="k-turn">
+                  <div class="k-user-bubble">问题</div>
+                  <div class="k-agent-turn"><div class="k-agent-answer">答案</div><span class="k-stream-caret"></span></div>
+                </div>
+              </div>
+              <div class="k-followup-composer">追问…</div>
+              <div class="kooro-stage-footer">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
+            </div>
           </div>
           <div id="keystrokeProOverlay"></div>
           <script>

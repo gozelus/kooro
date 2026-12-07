@@ -176,8 +176,11 @@ final class PrototypeFidelityGateTests: XCTestCase {
           .k-send-circle { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; }
           .k-idle-tray { height: 300px; display: block; }
           .k-empty-match { height: 300px; display: none; }
-          .k-settled-q { font-size: 13px; font-weight: 600; }
-          .kooro-fast-card { border-radius: var(--capi-radius-inner); }
+          .k-user-bubble { border-radius: var(--capi-radius-inner); background: rgba(255,255,255,0.14); font-size: 13.5px; }
+          .k-agent-turn { display: flex; gap: 10px; }
+          .k-agent-answer { font-size: 13.5px; background: transparent; border: 0; }
+          .kooro-agent-thread { max-height: 248px; overflow-y: auto; }
+          .k-followup-composer { display: flex; flex-direction: column; }
           #keystrokeProOverlay { opacity: \(keystrokeAlwaysOpaque ? "1" : "0"); }
           #sceneCurtainBanner { opacity: 0; }
         </style></head>
@@ -188,7 +191,7 @@ final class PrototypeFidelityGateTests: XCTestCase {
             <button class="k-speed-btn active" data-rate="1" type="button">1×</button>
           </div>
           <div class="kooro-launcher" id="launcherEl">
-            <div class="kooro-search-well">
+            <div class="kooro-search-well" id="searchWellEl">
               <div class="k-well-row1">
                 <div class="kooro-mascot-wrap"><img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro"><canvas class="kooro-mascot-canvas" id="mascotCanvas" width="72" height="72"></canvas></div>
                 <div class="kooro-search-input" id="queryEl"></div>
@@ -197,8 +200,8 @@ final class PrototypeFidelityGateTests: XCTestCase {
               </div>
               <div class="kooro-agent-row2" id="agentRow2">
                 <div>
-                  <span class="k-route-opt active" id="routeBgEl"><svg width="10" height="10" viewBox="0 0 12 12"><rect x="1" y="2" width="10" height="7"/></svg><span>后台</span></span>
-                  <span class="k-route-opt" id="routeFastEl"><svg width="10" height="10" viewBox="0 0 12 12"><path d="M7 1L3 7h3l-1 4 4-6H6z"/></svg><span>快答</span></span>
+                  <span class="k-route-opt active" id="routeFastEl"><svg width="10" height="10" viewBox="0 0 12 12"><path d="M7 1L3 7h3l-1 4 4-6H6z"/></svg><span>快答</span></span>
+                  <span class="k-route-opt" id="routeBgEl"><svg width="10" height="10" viewBox="0 0 12 12"><rect x="1" y="2" width="10" height="7"/></svg><span>后台</span></span>
                 </div>
                 <div>
                   <span class="k-menu-pill"><span>Antigravity · Gemini 4 Neon</span><svg width="8" height="10" viewBox="0 0 10 12"><path d="M2 4l3-2 3 2M2 8l3 2 3-2"/></svg></span>
@@ -209,21 +212,37 @@ final class PrototypeFidelityGateTests: XCTestCase {
             </div>
             <div class="k-idle-tray" id="idleTrayEl"></div>
             <div class="k-empty-match" id="emptyMatchEl"><div>未找到匹配应用</div><div>继续输入问题，或按 Return / ? 向 Kooro 提问</div></div>
-            <div class="kooro-process-active" id="processEl" style="display:none;">
-              <div id="procSkel">loading</div>
-              <div id="procStream" style="display:none;"><div class="k-settled-q">刚才看的云服务报价是多少</div><div>正在流式生成</div><div id="streamBodyEl"></div></div>
+            <div id="fastStageEl" class="k-fast-stage" style="display:none;">
+              <div class="kooro-agent-thread">
+                <div class="k-turn">
+                  <div><div class="k-user-bubble" id="t1UserEl">刚才看的云服务报价是多少</div></div>
+                  <div class="k-agent-turn">
+                    <div class="kooro-mascot-wrap"><canvas class="kooro-mascot-canvas" id="fastCanvas1" width="72" height="72"></canvas></div>
+                    <div><div class="k-agent-answer" id="t1AnsEl"><span id="t1AnsText"></span><span class="k-stream-caret" id="t1Caret"></span></div></div>
+                  </div>
+                </div>
+                <div class="k-turn" id="turn2El" style="display:none;">
+                  <div><div class="k-user-bubble" id="t2UserEl">超了多少预算</div></div>
+                  <div class="k-agent-turn">
+                    <div class="kooro-mascot-wrap"><canvas class="kooro-mascot-canvas" id="fastCanvas2" width="72" height="72"></canvas></div>
+                    <div><div class="k-agent-answer" id="t2AnsEl">高出 ¥3.5 万</div></div>
+                  </div>
+                </div>
+              </div>
+              <div class="k-followup-composer" id="followupEl">
+                <svg width="10" height="10" viewBox="0 0 12 12"><path d="M2 2v5h7"/></svg>
+                <span class="k-followup-input" id="fInputEl"></span>
+                <span class="k-placeholder" id="fPhEl">追问…</span>
+              </div>
+              <div class="kooro-stage-footer" id="footerEl">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
             </div>
-            <div id="fastStageEl" style="display:none;">
-              <div class="k-settled-head"><div class="k-settled-q">刚才看的云服务报价是多少</div><div class="k-settled-meta" id="settledMetaEl">命中 2 条本地记录</div></div>
-              <div class="kooro-fast-card" id="resultEl"></div>
-            </div>
-            <div class="kooro-stage-footer" id="footerEl" style="display:none;">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
           </div>
           <div id="keystrokeProOverlay"><span class="kp-keycap">⌘</span><span class="kp-keycap">⌘</span></div>
           <div class="scene-curtain-banner" id="sceneCurtainBanner"><span id="scbTitle">下一幕</span></div>
           \(kbDeckBlock)
           <script>
             const launcherEl = document.getElementById("launcherEl");
+            const searchWellEl = document.getElementById("searchWellEl");
             const overlay = document.getElementById("keystrokeProOverlay");
             const curtainEl = document.getElementById("sceneCurtainBanner");
             const scbTitleEl = document.getElementById("scbTitle");
@@ -231,37 +250,41 @@ final class PrototypeFidelityGateTests: XCTestCase {
             const placeholderEl = document.getElementById("placeholderEl");
             const clipboardPill = document.getElementById("clipboardPill");
             const agentRow2 = document.getElementById("agentRow2");
-            const routeBgEl = document.getElementById("routeBgEl");
             const routeFastEl = document.getElementById("routeFastEl");
+            const routeBgEl = document.getElementById("routeBgEl");
             const idleTrayEl = document.getElementById("idleTrayEl");
             const emptyMatchEl = document.getElementById("emptyMatchEl");
-            const processEl = document.getElementById("processEl");
-            const procSkel = document.getElementById("procSkel");
-            const procStream = document.getElementById("procStream");
-            const streamBodyEl = document.getElementById("streamBodyEl");
             const fastStageEl = document.getElementById("fastStageEl");
-            const footerEl = document.getElementById("footerEl");
-            const mctx = document.getElementById("mascotCanvas").getContext("2d");
-            mctx.fillStyle = "#ECEAE3"; mctx.fillRect(10, 10, 52, 52);
+            const t1AnsText = document.getElementById("t1AnsText");
+            const t1Caret = document.getElementById("t1Caret");
+            const turn2El = document.getElementById("turn2El");
+            const fInputEl = document.getElementById("fInputEl");
+            const fPhEl = document.getElementById("fPhEl");
+            ["mascotCanvas", "fastCanvas1", "fastCanvas2"].forEach(id => {
+              const ctx = document.getElementById(id).getContext("2d");
+              ctx.fillStyle = "#ECEAE3"; ctx.fillRect(10, 10, 52, 52);
+            });
             const sampleText = "刚才看的云服务报价是多少";
             const includeTyped = \(includeInputTypingSamples ? "true" : "false");
             window.__KOORO_FLOW__ = {
               getSpec() {
                 const mkScenario = (id, idx) => ({
                   id,
-                  durationMs: 10800,
+                  durationMs: 11200,
                   expectsTypedQuery: idx < 3,
-                  expectsProcessStage: !\(omitProcessPhase ? "true" : "false") && idx < 3,
+                  expectsProcessStage: !\(omitProcessPhase ? "true" : "false") && idx < 2,
+                  expectsFollowUpTurn: !\(omitProcessPhase ? "true" : "false") && idx === 0,
+                  expectsBackgroundHandoff: idx === 2,
                   expectsDeleteZeroFlash: idx === 3,
                   phases: \(phasesBlock),
-                  keystrokes: idx % 2 === 0
+                  keystrokes: idx === 2
                     ? [
                         { tStart: 150, tPeak: 350, tEnd: 650, fadeOutMs: 280, keycaps: ["⌘", "⌘"] },
-                        { tStart: 3600, tPeak: 3820, tEnd: 4120, fadeOutMs: 260, keycaps: ["⌘", "↵"] }
+                        { tStart: 3000, tPeak: 3200, tEnd: 3480, fadeOutMs: 260, keycaps: ["⇥"] },
+                        { tStart: 3850, tPeak: 4050, tEnd: 4320, fadeOutMs: 260, keycaps: ["↵"] }
                       ]
                     : [
                         { tStart: 150, tPeak: 350, tEnd: 650, fadeOutMs: 280, keycaps: ["⌘", "⌘"] },
-                        { tStart: 3000, tPeak: 3200, tEnd: 3480, fadeOutMs: 260, keycaps: ["⇥"] },
                         { tStart: 3850, tPeak: 4050, tEnd: 4320, fadeOutMs: 260, keycaps: ["↵"] }
                       ]
                 });
@@ -278,51 +301,64 @@ final class PrototypeFidelityGateTests: XCTestCase {
               },
               seek(scIdx, t) {
                 curtainEl.style.opacity = "0";
-                const endFade = 10200;
+                const endFade = 10500;
                 launcherEl.style.opacity = t >= endFade ? Math.max(0, 1 - (t - endFade) / 500).toFixed(3) : "1";
                 launcherEl.style.transform = "translateX(-50%)";
                 const isZeroFlash = scIdx === 3;
+                const isBg = scIdx === 2;
                 const isIdle = t < 1100 || (isZeroFlash && t >= 4400);
                 const isOneChar = !isZeroFlash && t >= 1100 && t < 1900;
                 const isZOneChar = isZeroFlash && t >= 1100 && t < 1900;
                 const isInput = t >= 1100 && t < 4400;
-                const isProc = !isZeroFlash && t >= 4400 && t < 6800;
-                const isRes = !isZeroFlash && t >= 6800;
-                if (includeTyped && isInput) {
-                  if (isOneChar || isZOneChar) {
-                    queryEl.textContent = "刚";
+                const isProc = !isZeroFlash && !isBg && t >= 4400 && t < 6800;
+                const isRes = !isZeroFlash && !isBg && t >= 6800;
+                if (isProc || isRes) {
+                  searchWellEl.style.display = "none";
+                  fastStageEl.style.display = "flex";
+                  queryEl.textContent = "";
+                  if (t < 4900) {
+                    t1AnsText.textContent = "";
+                    t1Caret.style.display = "block";
+                  } else if (isProc) {
+                    const sf = Math.min(1, Math.max(0, (t - 4900) / 1800));
+                    t1AnsText.textContent = "高出 ¥3.5 万/年：刚才浏览的企业版报价高于昨日上限。".slice(0, Math.max(3, Math.round(sf * 28)));
+                    t1Caret.style.display = "inline-block";
                   } else {
-                    const frac = Math.min(1, Math.max(0, (t - 1900) / 2100));
-                    const count = Math.max(2, Math.round(frac * sampleText.length));
-                    queryEl.textContent = sampleText.slice(0, count);
+                    t1AnsText.textContent = "高出 ¥3.5 万/年：刚才浏览的企业版报价高于昨日上限。";
+                    t1Caret.style.display = "none";
                   }
+                  turn2El.style.display = (scIdx === 0 && t >= 7600) ? "block" : "none";
+                  fInputEl.textContent = "";
+                  fPhEl.style.display = "inline";
                 } else {
-                  queryEl.textContent = (!includeTyped && t >= 4400 && !isZeroFlash) ? sampleText : "";
+                  searchWellEl.style.display = "block";
+                  fastStageEl.style.display = "none";
+                  if (includeTyped && isInput) {
+                    if (isOneChar || isZOneChar) {
+                      queryEl.textContent = "刚";
+                    } else {
+                      const frac = Math.min(1, Math.max(0, (t - 1900) / 2100));
+                      const count = Math.max(2, Math.round(frac * sampleText.length));
+                      queryEl.textContent = sampleText.slice(0, count);
+                    }
+                  } else {
+                    queryEl.textContent = (!includeTyped && t >= 4400 && !isZeroFlash) ? sampleText : "";
+                  }
+                  const qLen = queryEl.textContent.length;
+                  const isCompose = isInput && qLen >= 2;
+                  const switchedBg = isBg && t >= 3200;
+                  routeFastEl.classList.toggle("active", !switchedBg);
+                  routeBgEl.classList.toggle("active", switchedBg);
+                  placeholderEl.textContent = "搜索…";
+                  placeholderEl.style.display = qLen > 0 ? "none" : "inline";
+                  clipboardPill.style.display = isIdle ? "inline-flex" : "none";
+                  agentRow2.style.display = isCompose ? "flex" : "none";
+                  idleTrayEl.style.display = isIdle ? "flex" : "none";
+                  emptyMatchEl.style.display = (isInput && qLen === 1) ? "block" : "none";
                 }
-                const qLen = queryEl.textContent.length;
-                const isCompose = isInput && qLen >= 2;
-                const isFast = scIdx === 1 && t >= 3200;
-                routeBgEl.classList.toggle("active", !isFast);
-                routeFastEl.classList.toggle("active", isFast);
-                placeholderEl.textContent = (isProc || isRes) ? "追问…" : "搜索…";
-                placeholderEl.style.display = qLen > 0 ? "none" : "inline";
-                clipboardPill.style.display = isIdle ? "inline-flex" : "none";
-                agentRow2.style.display = isCompose ? "flex" : "none";
-                idleTrayEl.style.display = isIdle ? "block" : "none";
-                emptyMatchEl.style.display = (isInput && qLen === 1) ? "block" : "none";
-                processEl.style.display = isProc ? "block" : "none";
-                const isStream = isProc && t >= 5400;
-                procSkel.style.display = isStream ? "none" : "block";
-                procStream.style.display = isStream ? "block" : "none";
-                if (isStream) {
-                  const sf = Math.min(1, Math.max(0, (t - 5400) / 1300));
-                  streamBodyEl.textContent = "流式生成本地记忆检索结果与实时响应内容".slice(0, Math.max(3, Math.round(sf * 20)));
-                }
-                fastStageEl.style.display = isRes ? "block" : "none";
-                footerEl.style.display = (isProc || isRes) ? "flex" : "none";
                 if (\(keystrokeAlwaysOpaque ? "true" : "false")) {
                   overlay.style.opacity = "1";
-                } else if ((t >= 150 && t <= 650) || (scIdx % 2 === 0 && t >= 3600 && t <= 4120) || (scIdx % 2 === 1 && ((t >= 3000 && t <= 3480) || (t >= 3850 && t <= 4320)))) {
+                } else if ((t >= 150 && t <= 650) || (scIdx === 2 && ((t >= 3000 && t <= 3480) || (t >= 3850 && t <= 4320))) || (scIdx !== 2 && t >= 3850 && t <= 4320)) {
                   overlay.style.opacity = "1";
                 } else {
                   overlay.style.opacity = "0";
@@ -383,13 +419,19 @@ enum PrototypeFidelityValidator {
         let clipboardPillText: String
         let hasAgentRow2: Bool
         let agentRow2Text: String
+        let routeOrderNames: [String]
         let hasIdleTray: Bool
         let hasEmptyMatch: Bool
         let hasEngineModelSeparator: Bool
-        let settledQFontSize: String
         let hasMascotCanvas: Bool
-        let hasFastCard: Bool
-        let fastCardRadiusTL: String
+        let hasUserBubble: Bool
+        let userBubbleRadiusTL: String
+        let hasAgentTurn: Bool
+        let hasAgentAnswer: Bool
+        let agentAnswerBg: String
+        let agentAnswerBorderTopWidth: String
+        let hasStreamCaret: Bool
+        let hasFollowupComposer: Bool
         let hasStageFooter: Bool
         let stageFooterText: String
         let kbDeckCount: Int
@@ -421,6 +463,8 @@ enum PrototypeFidelityValidator {
             let openDocAtMs: Double?
             let expectsTypedQuery: Bool?
             let expectsProcessStage: Bool?
+            let expectsFollowUpTurn: Bool?
+            let expectsBackgroundHandoff: Bool?
             let expectsDeleteZeroFlash: Bool?
             let phases: [PhaseSpec]
             let keystrokes: [KeystrokeSpec]
@@ -442,14 +486,21 @@ enum PrototypeFidelityValidator {
         let composeStartedFast: Bool
         let hadDualActiveRoute: Bool
         let canvasNonTransparentPixels: Int
-        let streamingLabelsSeen: Bool
+        let maxVisibleMascots: Int
+        let sawPreTokenCaret: Bool
+        let sawStreamingPhase: Bool
         let streamCharCounts: [Int]
-        let settledMetaText: String
+        let sawCaretHiddenWhenSettled: Bool
+        let badSpatialOrderFrames: Int
+        let sawVanishedUserQuestion: Bool
+        let sawBoxedAnswerDuringFast: Bool
+        let maxVisibleUserBubbles: Int
         let deleteReturnedIdle: Bool
     }
 
     private struct SeekProbeSnapshot: Decodable {
         let queryText: String
+        let searchQueryText: String
         let placeholderText: String
         let overlayOpacity: Double
         let overlayKeycapCount: Int
@@ -494,8 +545,12 @@ enum PrototypeFidelityValidator {
         for badTrigger in ["⌥Space", "⌥ Space", "Option+Space"] where html.contains(badTrigger) {
             failures.append("[\(contextName)] Forbidden launcher trigger '\(badTrigger)'; Kooro core entry is ⌘⌘")
         }
-        for slop in ["随查随到", "100% 本地", "跨引擎不断流", "换引擎不断流", "本地记忆", "毫秒检索", "感知正常"] where html.contains(slop) {
-            failures.append("[\(contextName)] Forbidden AI-slop / marketing string '\(slop)'")
+        for slop in [
+            "随查随到", "100% 本地", "跨引擎不断流", "换引擎不断流", "本地记忆", "毫秒检索", "感知正常",
+            "正在流式生成", "正在思考", "正在输出", "条本地记录", "本地记忆库", "本地记忆速答", "实时输出流",
+            "只读采样分析中", "logic-grid", "logic-card", "零闪烁删空", "全程不打断", "不抢编辑器", "全程零抢焦点"
+        ] where html.contains(slop) {
+            failures.append("[\(contextName)] G-16.K Forbidden AI-slop / self-explanatory UI pattern '\(slop)'")
         }
         if html.contains("notch-island")
             || html.contains("dynamic-island")
@@ -539,11 +594,15 @@ enum PrototypeFidelityValidator {
           const mascotWrap = document.querySelector(".kooro-search-well .kooro-mascot-wrap");
           const clipPill = document.querySelector(".kooro-clipboard-pill");
           const row2 = document.querySelector(".kooro-agent-row2");
+          const routeOrderNames = row2 ? Array.from(row2.querySelectorAll(".k-route-opt")).map(el => (el.textContent || "").trim()) : [];
           const idleTray = document.querySelector(".k-idle-tray");
           const emptyMatch = document.querySelector(".k-empty-match");
-          const settledQ = document.querySelector(".k-settled-q");
           const mascotCanvas = document.querySelector(".kooro-mascot-canvas");
-          const fastCard = document.querySelector(".kooro-fast-card");
+          const userBubble = document.querySelector(".k-user-bubble");
+          const agentTurn = document.querySelector(".k-agent-turn");
+          const agentAnswer = document.querySelector(".k-agent-answer");
+          const streamCaret = document.querySelector(".k-stream-caret");
+          const followup = document.querySelector(".k-followup-composer");
           const menuTexts = row2 ? Array.from(row2.querySelectorAll(".k-menu-pill")).map(el => el.textContent || "").join("|") : "";
           const footer = document.querySelector(".kooro-stage-footer");
 
@@ -567,7 +626,8 @@ enum PrototypeFidelityValidator {
             ".k-menu-pill",
             ".k-send-circle",
             ".k-squircle-icon",
-            ".k-cite-pill"
+            ".k-cite-pill",
+            ".k-followup-composer"
           ];
           if (launcher) {
             for (const sel of needVectorSelectors) {
@@ -582,6 +642,7 @@ enum PrototypeFidelityValidator {
           const lst = launcher ? getComputedStyle(launcher) : null;
           const mr = mascotImg ? mascotImg.getBoundingClientRect() : null;
           const mwr = mascotWrap ? mascotWrap.getBoundingClientRect() : null;
+          const ansStyle = agentAnswer ? getComputedStyle(agentAnswer) : null;
           return JSON.stringify({
             tokens,
             hasLauncher: !!launcher,
@@ -601,13 +662,19 @@ enum PrototypeFidelityValidator {
             clipboardPillText: clipPill ? clipPill.textContent : "",
             hasAgentRow2: !!row2,
             agentRow2Text: row2 ? row2.textContent : "",
+            routeOrderNames,
             hasIdleTray: !!idleTray,
             hasEmptyMatch: !!emptyMatch,
             hasEngineModelSeparator: menuTexts.includes(" · "),
-            settledQFontSize: settledQ ? getComputedStyle(settledQ).fontSize : "",
             hasMascotCanvas: !!mascotCanvas,
-            hasFastCard: !!fastCard,
-            fastCardRadiusTL: fastCard ? getComputedStyle(fastCard).borderTopLeftRadius : "",
+            hasUserBubble: !!userBubble,
+            userBubbleRadiusTL: userBubble ? getComputedStyle(userBubble).borderTopLeftRadius : "",
+            hasAgentTurn: !!agentTurn,
+            hasAgentAnswer: !!agentAnswer,
+            agentAnswerBg: ansStyle ? ansStyle.backgroundColor : "",
+            agentAnswerBorderTopWidth: ansStyle ? ansStyle.borderTopWidth : "",
+            hasStreamCaret: !!streamCaret,
+            hasFollowupComposer: !!followup,
             hasStageFooter: !!footer,
             stageFooterText: footer ? footer.textContent : "",
             kbDeckCount: document.querySelectorAll(".kb-deck").length,
@@ -684,7 +751,10 @@ enum PrototypeFidelityValidator {
             failures.append("[\(contextName)] Missing authentic idle clipboard pill ('剪贴板 ⇧⌘V')")
         }
         if !dom.hasAgentRow2 || !dom.agentRow2Text.contains("后台") || !dom.agentRow2Text.contains("快答") {
-            failures.append("[\(contextName)] Missing authentic Row 2 route pills ('后台' / '快答')")
+            failures.append("[\(contextName)] Missing authentic Row 2 route pills ('快答' / '后台')")
+        }
+        if dom.hasAgentRow2 && dom.routeOrderNames.first != "快答" {
+            failures.append("[\(contextName)] G-16.H Row 2 route selector must place '快答' first left as Instant-Answer default (got \(dom.routeOrderNames))")
         }
 
         // G-16.B: Authentic vector <svg>/<img> icons on controls & zero Unicode/emoji stand-ins
@@ -695,8 +765,19 @@ enum PrototypeFidelityValidator {
             failures.append("[\(contextName)] G-16.B Controls missing <svg>/<img> icon vector: \(dom.missingVectorControls)")
         }
 
-        if !dom.hasFastCard || dom.fastCardRadiusTL != "\(Int(CapiRadius.inner))px" {
-            failures.append("[\(contextName)] .kooro-fast-card radius must match CapiRadius.inner ('14px', got '\(dom.fastCardRadiusTL)')")
+        // G-16.K / G-20: Conversational Personal Agent anatomy (right user bubble + direct-on-glass answer + stream caret + bottom follow-up bar)
+        if !dom.hasUserBubble || dom.userBubbleRadiusTL != "\(Int(CapiRadius.inner))px" {
+            failures.append("[\(contextName)] G-16.K .k-user-bubble radius must match CapiRadius.inner ('14px', got '\(dom.userBubbleRadiusTL)')")
+        }
+        if !dom.hasAgentTurn || !dom.hasAgentAnswer || !dom.hasStreamCaret || !dom.hasFollowupComposer {
+            failures.append("[\(contextName)] G-16.K Missing conversational fast stage elements (.k-agent-turn / .k-agent-answer / .k-stream-caret / .k-followup-composer)")
+        }
+        if dom.hasAgentAnswer {
+            let bgAlpha = parseCSSRGBA(dom.agentAnswerBg)?.a ?? 0
+            let borderPx = Double(dom.agentAnswerBorderTopWidth.replacingOccurrences(of: "px", with: "")) ?? 0
+            if bgAlpha > 0.01 || borderPx > 0.1 {
+                failures.append("[\(contextName)] G-16.K .k-agent-answer prose must sit directly on single-sheet glass (bg alpha=0, border=0, got bg='\(dom.agentAnswerBg)' border='\(dom.agentAnswerBorderTopWidth)')")
+            }
         }
         if !dom.hasStageFooter || !dom.stageFooterText.contains("Esc") || !dom.stageFooterText.contains("⌘K") {
             failures.append("[\(contextName)] Missing passive StageKeycapFooterBar ('Esc' + '⌘K')")
@@ -715,9 +796,6 @@ enum PrototypeFidelityValidator {
         }
         if !dom.hasEngineModelSeparator && dom.hasAgentRow2 {
             failures.append("[\(contextName)] G-16.F Row 2 engine pill must show 'Engine · Model' format (e.g. 'Antigravity · Gemini 4 Neon'), got missing ' · '")
-        }
-        if !dom.settledQFontSize.isEmpty && dom.settledQFontSize != "13px" {
-            failures.append("[\(contextName)] G-16.F .k-settled-q heading must be '13px' matching LauncherFastStageView (got '\(dom.settledQFontSize)')")
         }
 
         // Check C + G-16.D..I: Runtime window.__KOORO_FLOW__ 60fps sweep, heights, composer clear, routes, Canvas mascot, streaming & Keystroke-Pro fade audit
@@ -778,6 +856,7 @@ enum PrototypeFidelityValidator {
         var sawAnyTypedFlow = false
         var sawOneCharEmptyMatchOverall = false
         var sawStreamingOverall = false
+        var sawFollowUpOverall = false
         var sawDeleteZeroFlashOverall = false
 
         for (scIdx, sc) in spec.scenarios.enumerated() {
@@ -806,16 +885,23 @@ enum PrototypeFidelityValidator {
                 sawDeleteZeroFlashOverall = true
             }
 
-            // G-16.H: Process fast-answer flows must trigger either Tab (⇥) or Command+Return (⌘ + ↵), never auto-select 快答 without Tab
+            // G-16.H: Instant-Answer default uses Return (↵) for fast answer; Background handoff uses Tab (⇥) or Command+Return (⌘+↵)
             if sc.expectsTypedQuery == true, sc.expectsProcessStage == true {
-                let hasTab = sc.keystrokes.contains { $0.keycaps == ["⇥"] || $0.keycaps.contains("⇥") }
-                let hasCmdReturn = sc.keystrokes.contains { $0.keycaps.contains("⌘") && $0.keycaps.contains("↵") }
-                if !hasTab && !hasCmdReturn {
-                    failures.append("[\(contextName)] G-16.H Scenario[\(scIdx)] '\(sc.id)' fast answer must route via Tab (⇥ -> ↵) or Command+Return (⌘+↵), never auto-highlight 快答")
+                let hasReturn = sc.keystrokes.contains { $0.keycaps.contains("↵") }
+                if !hasReturn {
+                    failures.append("[\(contextName)] G-16.H Scenario[\(scIdx)] '\(sc.id)' fast answer must trigger via Return (↵)")
+                }
+            }
+            if sc.expectsBackgroundHandoff == true {
+                let hasTabOrCmdRet = sc.keystrokes.contains { $0.keycaps.contains("⇥") || ($0.keycaps.contains("⌘") && $0.keycaps.contains("↵")) }
+                if !hasTabOrCmdRet {
+                    failures.append("[\(contextName)] G-16.H Scenario[\(scIdx)] '\(sc.id)' background handoff must route via Tab (⇥) or Command+Return (⌘+↵)")
                 }
             }
 
-            // Dense 60fps (16.67ms) frame sweep validating scale=1.0, topDrift=0px, no intermediate resize heights, no stage overlap, 1-char emptyMatch, Canvas mascot, & streaming
+            // Dense 60fps (16.67ms) frame sweep validating scale=1.0, topDrift=0px, heights, conversational layout, Canvas mascot, & streaming
+            let resStartMs = sc.phases.first(where: { $0.name == "result" })?.startMs ?? -1
+            let endFadeLimitMs = max(resStartMs + 500, sc.durationMs - 900)
             let sweepJSON = try await evalString(webView: webView, script: """
             (() => {
               const duration = \(sc.durationMs);
@@ -829,12 +915,18 @@ enum PrototypeFidelityValidator {
               let oneCharFrames = 0;
               let sawOneCharBadH = false;
               let firstComposeChecked = false;
-              let composeStartedFast = false;
+              let composeStartedFast = true;
               let hadDualActiveRoute = false;
               let maxNonTransparent = 0;
-              let streamingSeen = false;
+              let maxVisibleMascots = 0;
+              let sawPreTokenCaret = false;
+              let sawStreamingPhase = false;
               const streamLens = [];
-              let lastSettledMeta = "";
+              let sawCaretHiddenWhenSettled = false;
+              let badSpatialOrderFrames = 0;
+              let sawVanishedUserQuestion = false;
+              let sawBoxedAnswerDuringFast = false;
+              let maxVisibleUserBubbles = 0;
               let sawComposePhase = false;
               let returnedIdleAfterCompose = false;
 
@@ -843,10 +935,12 @@ enum PrototypeFidelityValidator {
               const idleEl = document.querySelector(".k-idle-tray");
               const emptyEl = document.querySelector(".k-empty-match");
               const row2El = document.querySelector(".kooro-agent-row2");
-              const fastEl = document.querySelector(".k-fast-stage") || document.querySelector(".kooro-fast-card");
-              const rBg = document.querySelectorAll(".k-route-opt")[0];
-              const rFast = document.querySelectorAll(".k-route-opt")[1];
-              const cvs = document.querySelector(".kooro-mascot-canvas");
+              const fastEl = document.querySelector(".k-fast-stage");
+              const threadEl = document.querySelector(".kooro-agent-thread");
+              const followupEl = document.querySelector(".k-followup-composer");
+              const routeOpts = Array.from(document.querySelectorAll(".k-route-opt"));
+              const rFirst = routeOpts[0] || null;
+              const rSecond = routeOpts[1] || null;
 
               const vis = (el) => {
                 if (!el) return false;
@@ -857,6 +951,13 @@ enum PrototypeFidelityValidator {
                   c = c.parentElement;
                 }
                 return true;
+              };
+
+              const parseAlpha = (cssBg) => {
+                const m = (cssBg || "").match(/rgba?\\(([^)]+)\\)/);
+                if (!m) return 0;
+                const p = m[1].split(",").map(s => Number(s.trim()));
+                return p.length >= 4 ? p[3] : 1;
               };
 
               for (let t = 0; t <= duration; t += dt) {
@@ -884,12 +985,11 @@ enum PrototypeFidelityValidator {
                   const emptyVis = vis(emptyEl);
                   const row2Vis = vis(row2El);
                   const fastVis = vis(fastEl);
-                  const procVis = vis(document.querySelector(".kooro-process-active"));
-                  const activeContainers = (idleVis ? 1 : 0) + (emptyVis ? 1 : 0) + (row2Vis ? 1 : 0) + ((fastVis || procVis) ? 1 : 0);
+                  const activeContainers = (idleVis ? 1 : 0) + (emptyVis ? 1 : 0) + (row2Vis ? 1 : 0) + (fastVis ? 1 : 0);
                   if (activeContainers > 1) overlapFrames++;
 
                   const h = launcher.offsetHeight;
-                  if (!fastVis && !procVis && \(dom.hasIdleTray ? "true" : "false")) {
+                  if (!fastVis && \(dom.hasIdleTray ? "true" : "false")) {
                     if (h > 106 && h < 364 && interHeights.length < 4) interHeights.push(h);
                   }
                   if (qTxt.length === 1 && emptyEl) {
@@ -904,34 +1004,94 @@ enum PrototypeFidelityValidator {
                     sawComposePhase = true;
                     if (!firstComposeChecked) {
                       firstComposeChecked = true;
-                      if (rFast && rFast.classList.contains("active")) composeStartedFast = true;
+                      const firstIsFast = rFirst && (rFirst.textContent || "").includes("快答") && rFirst.classList.contains("active");
+                      composeStartedFast = !!firstIsFast;
                     }
-                    if (rBg && rFast && rBg.classList.contains("active") && rFast.classList.contains("active")) {
+                    if (rFirst && rSecond && rFirst.classList.contains("active") && rSecond.classList.contains("active")) {
                       hadDualActiveRoute = true;
                     }
                   }
                   if (sawComposePhase && qTxt.length === 0 && idleVis && h >= 364 && h <= 372) {
                     returnedIdleAfterCompose = true;
                   }
-                  const procEl = document.querySelector(".kooro-process-active");
-                  const procStreamEl = document.getElementById("procStream") || procEl;
-                  if (vis(procEl) && vis(procStreamEl)) {
-                    const txt = procStreamEl.textContent || "";
-                    if (txt.includes("正在流式生成")) {
-                      streamingSeen = true;
-                      const streamCard = document.getElementById("streamCard") || document.getElementById("streamBodyEl") || procStreamEl;
-                      streamLens.push((streamCard.textContent || "").length);
+
+                  let visibleMascotCount = 0;
+                  launcher.querySelectorAll(".kooro-mascot-canvas").forEach(cvs => {
+                    if (vis(cvs)) {
+                      visibleMascotCount++;
+                      if (maxNonTransparent === 0) {
+                        const ctx = cvs.getContext("2d");
+                        if (ctx) {
+                          const d = ctx.getImageData(0, 0, cvs.width, cvs.height).data;
+                          let cnt = 0;
+                          for (let i = 3; i < d.length; i += 4) if (d[i] > 180) cnt++;
+                          maxNonTransparent = Math.max(maxNonTransparent, cnt);
+                        }
+                      }
                     }
-                  }
-                  const metaEl = document.querySelector(".k-settled-meta");
-                  if (vis(metaEl)) lastSettledMeta = (metaEl.textContent || "").trim();
-                  if (cvs && maxNonTransparent === 0) {
-                    const ctx = cvs.getContext("2d");
-                    if (ctx) {
-                      const d = ctx.getImageData(0, 0, cvs.width, cvs.height).data;
-                      let cnt = 0;
-                      for (let i = 3; i < d.length; i += 4) if (d[i] > 180) cnt++;
-                      maxNonTransparent = Math.max(maxNonTransparent, cnt);
+                  });
+                  maxVisibleMascots = Math.max(maxVisibleMascots, visibleMascotCount);
+
+                  if (fastVis) {
+                    const visibleBubbles = Array.from(fastEl.querySelectorAll(".k-user-bubble")).filter(b => vis(b) && (b.textContent || "").trim().length > 0);
+                    maxVisibleUserBubbles = Math.max(maxVisibleUserBubbles, visibleBubbles.length);
+                    if (visibleBubbles.length === 0) {
+                      sawVanishedUserQuestion = true;
+                    }
+
+                    const visibleAnswers = Array.from(fastEl.querySelectorAll(".k-agent-answer")).filter(vis);
+                    const lastAns = visibleAnswers[visibleAnswers.length - 1] || null;
+                    const visibleCarets = Array.from(fastEl.querySelectorAll(".k-stream-caret")).filter(vis);
+                    if (visibleCarets.length > 0 && lastAns) {
+                      const ansChars = (lastAns.textContent || "").trim().length;
+                      if (ansChars === 0) {
+                        sawPreTokenCaret = true;
+                      } else {
+                        sawStreamingPhase = true;
+                        streamLens.push(ansChars);
+                      }
+                    }
+                    if (\(sc.expectsProcessStage == true ? "true" : "false") && t >= \(resStartMs) && t <= \(endFadeLimitMs) && lastAns && (lastAns.textContent || "").trim().length > 5 && visibleCarets.length === 0) {
+                      sawCaretHiddenWhenSettled = true;
+                    }
+
+                    for (const ansEl of visibleAnswers) {
+                      const ast = getComputedStyle(ansEl);
+                      const ab = parseAlpha(ast.backgroundColor);
+                      const bw = parseFloat(ast.borderTopWidth) || 0;
+                      if (ab > 0.01 || bw > 0.1) sawBoxedAnswerDuringFast = true;
+                    }
+
+                    // Spatial invariants: every visible user bubble strictly above its answer; thread strictly above bottom follow-up bar
+                    const followVis = vis(followupEl);
+                    const followRect = followVis ? followupEl.getBoundingClientRect() : null;
+                    const threadRect = threadEl ? threadEl.getBoundingClientRect() : null;
+                    if (!followVis) {
+                      badSpatialOrderFrames++;
+                    } else if (visibleBubbles.length > 0 && visibleAnswers.length > 0) {
+                      const turns = Array.from(fastEl.querySelectorAll(".k-turn")).filter(vis);
+                      if (turns.length > 0) {
+                        for (const turn of turns) {
+                          const tb = turn.querySelector(".k-user-bubble");
+                          const ta = turn.querySelector(".k-agent-answer");
+                          if (!tb || !ta || !vis(tb) || !vis(ta)) {
+                            badSpatialOrderFrames++;
+                            break;
+                          }
+                          if (tb.getBoundingClientRect().top >= ta.getBoundingClientRect().top - 1) {
+                            badSpatialOrderFrames++;
+                            break;
+                          }
+                        }
+                      } else {
+                        const firstU = visibleBubbles[0].getBoundingClientRect();
+                        const firstA = visibleAnswers[0].getBoundingClientRect();
+                        if (firstU.top >= firstA.top - 1) badSpatialOrderFrames++;
+                      }
+                      const bottomBound = threadRect ? threadRect.bottom : visibleAnswers[visibleAnswers.length - 1].getBoundingClientRect().bottom;
+                      if (followRect.top < bottomBound - 2) {
+                        badSpatialOrderFrames++;
+                      }
                     }
                   }
                 }
@@ -948,9 +1108,15 @@ enum PrototypeFidelityValidator {
                 composeStartedFast,
                 hadDualActiveRoute,
                 canvasNonTransparentPixels: maxNonTransparent,
-                streamingLabelsSeen: streamingSeen,
+                maxVisibleMascots,
+                sawPreTokenCaret,
+                sawStreamingPhase,
                 streamCharCounts: streamLens,
-                settledMetaText: lastSettledMeta,
+                sawCaretHiddenWhenSettled,
+                badSpatialOrderFrames,
+                sawVanishedUserQuestion,
+                sawBoxedAnswerDuringFast,
+                maxVisibleUserBubbles,
                 deleteReturnedIdle: returnedIdleAfterCompose
               });
             })()
@@ -968,6 +1134,9 @@ enum PrototypeFidelityValidator {
             if sweep.overlapFrameCount > 0 {
                 failures.append("[\(contextName)] G-16.G Scenario[\(scIdx)] '\(sc.id)' had \(sweep.overlapFrameCount) frames with overlapping stage containers")
             }
+            if sweep.maxVisibleMascots > 1 {
+                failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' showed \(sweep.maxVisibleMascots) live mascots simultaneously (must stay <= 1)")
+            }
             if sweep.sawOneCharWrongHeight {
                 failures.append("[\(contextName)] G-16.G Scenario[\(scIdx)] '\(sc.id)' 1-char typing frame must stay at 368px with '.k-empty-match' ('未找到匹配应用')")
             }
@@ -977,27 +1146,42 @@ enum PrototypeFidelityValidator {
                     failures.append("[\(contextName)] G-16.J Scenario[\(scIdx)] '\(sc.id)' 1-char 未找到匹配应用 dwell lasted \(sweep.oneCharFrameCount) frames (< 30 frames / 500ms); too fast to read")
                 }
             }
-            if sweep.composeStartedFast {
-                failures.append("[\(contextName)] G-16.H Scenario[\(scIdx)] '\(sc.id)' compose must default to '后台' active first, never '快答'")
+            if !sweep.composeStartedFast {
+                failures.append("[\(contextName)] G-16.H Scenario[\(scIdx)] '\(sc.id)' compose must default to '快答' active first (left)")
             }
             if sweep.hadDualActiveRoute {
-                failures.append("[\(contextName)] G-16.H Scenario[\(scIdx)] '\(sc.id)' had both 后台 and 快答 active concurrently")
+                failures.append("[\(contextName)] G-16.H Scenario[\(scIdx)] '\(sc.id)' had both 快答 and 后台 active concurrently")
             }
             if dom.hasMascotCanvas && sc.expectsTypedQuery == true && sweep.canvasNonTransparentPixels < 150 {
                 failures.append("[\(contextName)] G-16.I Scenario[\(scIdx)] .kooro-mascot-canvas did not draw live titanium pixels (got \(sweep.canvasNonTransparentPixels))")
             }
             if sc.expectsProcessStage == true {
-                if sweep.streamingLabelsSeen {
+                if sweep.sawVanishedUserQuestion {
+                    failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' user question vanished during process phase (must stay pinned at top-right)")
+                }
+                if sweep.badSpatialOrderFrames > 0 {
+                    failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' had \(sweep.badSpatialOrderFrames) frames breaking chronological top-to-bottom spatial order (User Bubble -> Answer -> Bottom 追问…)")
+                }
+                if sweep.sawBoxedAnswerDuringFast {
+                    failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' wrapped .k-agent-answer inside an inner card box/border during .fast stage")
+                }
+                if !sweep.sawPreTokenCaret {
+                    failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' missing calm pre-token luminous .k-stream-caret beat before tokens begin")
+                }
+                if !sweep.sawCaretHiddenWhenSettled {
+                    failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' .k-stream-caret must disappear once answer settles")
+                }
+                if sweep.sawStreamingPhase {
                     sawStreamingOverall = true
-                    let incStream = zip(sweep.streamCharCounts, sweep.streamCharCounts.dropFirst()).allSatisfy { $0 <= $1 }
-                    if Set(sweep.streamCharCounts).count < 3 || !incStream {
-                        failures.append("[\(contextName)] G-16.I Scenario[\(scIdx)] streaming phase must progressively grow output characters (\(sweep.streamCharCounts))")
+                    if Set(sweep.streamCharCounts).count < 3 {
+                        failures.append("[\(contextName)] G-16.I Scenario[\(scIdx)] streaming phase must progressively grow .k-agent-answer characters (\(sweep.streamCharCounts))")
                     }
                 }
-                if !sweep.settledMetaText.isEmpty {
-                    let validMeta = (sweep.settledMetaText.contains("命中") && sweep.settledMetaText.contains("条本地记录")) || sweep.settledMetaText == "本地记忆库"
-                    if !validMeta {
-                        failures.append("[\(contextName)] G-16.F Scenario[\(scIdx)] settled meta subline must match Swift copy ('命中 X 条本地记录' / '本地记忆库'), got '\(sweep.settledMetaText)'")
+                if sc.expectsFollowUpTurn == true {
+                    if sweep.maxVisibleUserBubbles >= 2 {
+                        sawFollowUpOverall = true
+                    } else {
+                        failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' expectsFollowUpTurn must append Turn 2 user bubble (>= 2 visible bubbles, got \(sweep.maxVisibleUserBubbles))")
                     }
                 }
             }
@@ -1045,23 +1229,23 @@ enum PrototypeFidelityValidator {
                let procPhase = sc.phases.first(where: { $0.name == "process" }),
                let resPhase = sc.phases.first(where: { $0.name == "result" })
             {
-                let procMid = (procPhase.startMs + procPhase.endMs) * 0.5
-                let procProbe = try await seekAndProbe(webView: webView, scIdx: scIdx, timeMs: procMid)
+                let procEarly = min(procPhase.endMs - 40, procPhase.startMs + 220)
+                let procProbe = try await seekAndProbe(webView: webView, scIdx: scIdx, timeMs: procEarly)
                 if !procProbe.hasActiveProcessView {
-                    failures.append("[\(contextName)] Scenario[\(scIdx)] 'process' phase must visibly show shimmer/streaming processing UI")
+                    failures.append("[\(contextName)] Scenario[\(scIdx)] 'process' phase must visibly show conversational fast stage")
                 }
-                // G-16.E: Post-↵ search well clears duplicated query -> "追问…" & keeps StageKeycapFooterBar visible
-                if !procProbe.queryText.isEmpty || procProbe.placeholderText != "追问…" || !procProbe.footerVisible {
-                    failures.append("[\(contextName)] G-16.E Scenario[\(scIdx)] 'process' phase must clear submitted query -> placeholder '追问…' & keep footer visible (query='\(procProbe.queryText)', placeholder='\(procProbe.placeholderText)', footer=\(procProbe.footerVisible))")
+                // G-16.E: Post-↵ bottom composer clears -> "追问…" & top search input stays cleared & StageKeycapFooterBar stays visible
+                if !procProbe.searchQueryText.isEmpty || !procProbe.queryText.isEmpty || procProbe.placeholderText != "追问…" || !procProbe.footerVisible {
+                    failures.append("[\(contextName)] G-16.E Scenario[\(scIdx)] 'process' phase must clear submitted query -> placeholder '追问…' & keep footer visible (search='\(procProbe.searchQueryText)', followup='\(procProbe.queryText)', placeholder='\(procProbe.placeholderText)', footer=\(procProbe.footerVisible))")
                 }
 
                 let resMid = (resPhase.startMs + resPhase.endMs) * 0.5
                 let resProbe = try await seekAndProbe(webView: webView, scIdx: scIdx, timeMs: resMid)
                 if !resProbe.hasSettledResultView {
-                    failures.append("[\(contextName)] Scenario[\(scIdx)] 'result' phase must settle into result view")
+                    failures.append("[\(contextName)] Scenario[\(scIdx)] 'result' phase must settle into conversational answer view")
                 }
-                if !resProbe.queryText.isEmpty || resProbe.placeholderText != "追问…" || !resProbe.footerVisible {
-                    failures.append("[\(contextName)] G-16.E Scenario[\(scIdx)] 'result' phase must keep query cleared -> placeholder '追问…' & footer visible (query='\(resProbe.queryText)', placeholder='\(resProbe.placeholderText)', footer=\(resProbe.footerVisible))")
+                if !resProbe.searchQueryText.isEmpty || !resProbe.queryText.isEmpty || resProbe.placeholderText != "追问…" || !resProbe.footerVisible {
+                    failures.append("[\(contextName)] G-16.E Scenario[\(scIdx)] 'result' phase must keep query cleared -> placeholder '追问…' & footer visible (search='\(resProbe.searchQueryText)', followup='\(resProbe.queryText)', placeholder='\(resProbe.placeholderText)', footer=\(resProbe.footerVisible))")
                 }
             }
 
@@ -1112,7 +1296,10 @@ enum PrototypeFidelityValidator {
             failures.append("[\(contextName)] G-16.G Typed Spotlight prototype must include 1-char emptyAppMatchView ('未找到匹配应用') at 368px before switching to 102px compose")
         }
         if dom.hasIdleTray && spec.scenarios.contains(where: { $0.expectsProcessStage == true }) && !sawStreamingOverall {
-            failures.append("[\(contextName)] G-16.I Process stage must include progressive streaming phase ('正在流式生成') matching LauncherFastStageView")
+            failures.append("[\(contextName)] G-16.I Process stage must include progressive direct-on-glass token streaming (.k-agent-answer + .k-stream-caret)")
+        }
+        if dom.hasIdleTray && spec.scenarios.contains(where: { $0.expectsFollowUpTurn == true }) && !sawFollowUpOverall {
+            failures.append("[\(contextName)] G-16.K Conversational agent prototype must demonstrate a multi-turn follow-up (>= 2 user bubbles)")
         }
         if dom.hasIdleTray && spec.scenarios.contains(where: { $0.expectsProcessStage == true }) && !sawDeleteZeroFlashOverall {
             failures.append("[\(contextName)] G-16.G Interactive prototype must include a ⌘⌫ delete-zero-flash (102px -> 368px) verification scenario")
@@ -1126,12 +1313,14 @@ enum PrototypeFidelityValidator {
         (() => {
           window.__KOORO_FLOW__.seek(\(scIdx), \(timeMs));
           const launcher = document.querySelector(".kooro-launcher");
-          const q = document.querySelector(".kooro-search-input");
-          const ph = document.querySelector(".k-placeholder");
+          const qSearch = document.querySelector(".kooro-search-input");
+          const qFollow = document.querySelector(".k-followup-input");
           const ov = document.getElementById("keystrokeProOverlay");
           const curtain = document.getElementById("sceneCurtainBanner");
-          const proc = document.querySelector(".kooro-process-active");
-          const res = document.querySelector(".kooro-fast-card");
+          const fast = document.querySelector(".k-fast-stage");
+          const userBubble = document.querySelector(".k-user-bubble");
+          const agentAnswer = document.querySelector(".k-agent-answer");
+          const followup = document.querySelector(".k-followup-composer");
           const footer = document.querySelector(".kooro-stage-footer");
           const bgWin = document.querySelector(".bg-window");
           const isVis = (el) => {
@@ -1144,13 +1333,21 @@ enum PrototypeFidelityValidator {
             }
             return true;
           };
+          const visSearch = isVis(qSearch) ? (qSearch.textContent || "") : "";
+          const visFollow = isVis(qFollow) ? (qFollow.textContent || "") : "";
+          const activeQueryText = isVis(fast) ? visFollow : visSearch;
+          let activePh = "";
+          document.querySelectorAll(".k-placeholder").forEach(ph => {
+            if (!activePh && isVis(ph)) activePh = (ph.textContent || "").trim();
+          });
           return JSON.stringify({
-            queryText: q ? (q.textContent || "") : "",
-            placeholderText: isVis(ph) ? (ph.textContent || "").trim() : "",
+            queryText: activeQueryText,
+            searchQueryText: qSearch ? (qSearch.textContent || "") : "",
+            placeholderText: activePh,
             overlayOpacity: ov ? Number(getComputedStyle(ov).opacity) : -1,
             overlayKeycapCount: ov ? ov.querySelectorAll(".kp-keycap").length : 0,
-            hasActiveProcessView: isVis(proc),
-            hasSettledResultView: isVis(res),
+            hasActiveProcessView: isVis(fast) && isVis(userBubble) && isVis(followup),
+            hasSettledResultView: isVis(fast) && isVis(userBubble) && isVis(agentAnswer) && (agentAnswer.textContent || "").trim().length > 0,
             footerVisible: isVis(footer),
             launcherHeight: launcher ? launcher.offsetHeight : 0,
             launcherOpacity: launcher ? Number(getComputedStyle(launcher).opacity) : 0,

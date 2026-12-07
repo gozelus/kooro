@@ -30,6 +30,10 @@ struct LauncherSearchWellView: View {
         model.launcherStageMode != .idle
     }
 
+    private var isFastFollowUpComposer: Bool {
+        model.launcherStageMode == .fast && model.quickNotePayload == nil
+    }
+
     private var placeholderText: String {
         switch model.launcherStageMode {
         case .idle:
@@ -71,7 +75,8 @@ struct LauncherSearchWellView: View {
     }
 
     private var showsBottomHairline: Bool {
-        !model.isAgentComposeIntent || isInDetailStage || model.quickNotePayload != nil
+        if isFastFollowUpComposer { return false }
+        return !model.isAgentComposeIntent || isInDetailStage || model.quickNotePayload != nil
     }
 
     var body: some View {
@@ -82,18 +87,25 @@ struct LauncherSearchWellView: View {
         )
 
         VStack(spacing: 0) {
+            if isFastFollowUpComposer {
+                Rectangle()
+                    .fill(increaseContrast ? resolvedSurface.hairlineHC : resolvedSurface.hairline)
+                    .frame(height: 1)
+                    .padding(.horizontal, 14.z(z))
+            }
+
             VStack(spacing: 0) {
                 rowOne(resolvedSurface: resolvedSurface, increaseContrast: increaseContrast)
-                    .frame(minHeight: 30.z(z))
+                    .frame(minHeight: (isFastFollowUpComposer ? 28 : 30).z(z))
 
-                if model.isAgentComposeIntent {
+                if model.isAgentComposeIntent && !isFastFollowUpComposer {
                     agentBar(resolvedSurface: resolvedSurface, increaseContrast: increaseContrast)
                         .padding(.top, 9.z(z))
                 }
             }
             .padding(.horizontal, 18.z(z))
-            .padding(.top, 10.z(z))
-            .padding(.bottom, 10.z(z))
+            .padding(.top, (isFastFollowUpComposer ? 8 : 10).z(z))
+            .padding(.bottom, (isFastFollowUpComposer ? 8 : 10).z(z))
 
             if showsBottomHairline {
                 Rectangle()
@@ -128,12 +140,21 @@ struct LauncherSearchWellView: View {
             : placeholderText
 
         return HStack(alignment: .top, spacing: 0) {
-            MascotLeadingAccessoryView(
-                mascot: model.mascot,
-                isSnapshotMode: model.isSnapshotMode,
-                reduceMotion: reduceMotion,
-                surface: resolvedSurface
-            )
+            if isFastFollowUpComposer {
+                Image(systemName: "arrow.turn.down.right")
+                    .font(.system(size: 12.z(z), weight: .medium))
+                    .foregroundStyle(resolvedSurface.ink3)
+                    .frame(width: 20.z(z), height: 28.z(z))
+                    .padding(.trailing, 8.z(z))
+                    .accessibilityHidden(true)
+            } else {
+                MascotLeadingAccessoryView(
+                    mascot: model.mascot,
+                    isSnapshotMode: model.isSnapshotMode,
+                    reduceMotion: reduceMotion,
+                    surface: resolvedSurface
+                )
+            }
 
             VStack(alignment: .leading, spacing: 6.z(z)) {
                 if !model.launcherPastedChips.isEmpty {
@@ -155,7 +176,7 @@ struct LauncherSearchWellView: View {
                     surfacePalette: resolvedSurface,
                     fontSize: 15.5,
                     maxLines: 5,
-                    minRowHeight: model.launcherPastedChips.isEmpty ? 30 : 24,
+                    minRowHeight: model.launcherPastedChips.isEmpty ? (isFastFollowUpComposer ? 28 : 30) : 24,
                     fieldIdentifier: "launcher",
                     focusTrigger: model.searchFocusTrigger,
                     allowsVerticalListNavigation: !model.isAgentComposeIntent && model.launcherStageMode == .idle,
@@ -290,7 +311,7 @@ struct LauncherSearchWellView: View {
 
                 case .send:
                     sendProminentButton(accessibilityLabel: "发送")
-                        .padding(.top, 3.z(z))
+                        .padding(.top, (isFastFollowUpComposer ? 2 : 3).z(z))
                         .padding(.leading, 8.z(z))
 
                 case .none:
@@ -416,16 +437,16 @@ struct LauncherSearchWellView: View {
     ) -> some View {
         HStack(spacing: 2.z(z)) {
             routeOptionButton(
-                title: "后台",
-                symbol: "desktopcomputer",
-                route: .background,
+                title: "快答",
+                symbol: "bolt",
+                route: .fastAnswer,
                 resolvedSurface: resolvedSurface,
                 increaseContrast: increaseContrast
             )
             routeOptionButton(
-                title: "快答",
-                symbol: "bolt",
-                route: .fastAnswer,
+                title: "后台",
+                symbol: "desktopcomputer",
+                route: .background,
                 resolvedSurface: resolvedSurface,
                 increaseContrast: increaseContrast
             )

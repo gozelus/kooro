@@ -80,6 +80,14 @@ FORBIDDEN_SLOP_SYMBOLS = [
     "感知正常",
     "正在 Auto 权限下读取记忆并执行推理",
     "Kooro 正在思考与输出",
+    "正在流式生成",
+    "正在思考…",
+    "正在输出…",
+    "条本地记录",
+    "本地记忆库",
+    "本地记忆速答",
+    "实时输出流",
+    "只读采样分析中",
 ]
 
 VALID_KEY_TOKENS = ("↵", "Esc", "Tab", "⌫", "⌘", "⌃", "⌥", "⇧", "↑", "↓")
@@ -707,7 +715,10 @@ def audit_html_file(rel_path: str, content: str) -> list[str]:
         "kooro-search-input",
         "kooro-clipboard-pill",
         "kooro-agent-row2",
-        "kooro-fast-card",
+        "k-user-bubble",
+        "k-agent-turn",
+        "k-agent-answer",
+        "k-followup-composer",
         "kooro-stage-footer",
         "keystrokeProOverlay",
         "window.__KOORO_FLOW__",
@@ -763,11 +774,11 @@ def audit_html_file(rel_path: str, content: str) -> list[str]:
     if re.search(r"expectsProcessStage\s*:\s*true", content) and "追问…" not in content:
         v.append(f"[AG-HTML-10] {rel_path} must clear submitted query to '追问…' placeholder in process/result stage.")
 
-    # AG-HTML-11: Pure scale(1.0) dissolve, live 3D Canvas mascot, 1-char emptyMatch, & streaming subphase
+    # AG-HTML-11: Pure scale(1.0) dissolve, live 3D Canvas mascot, 1-char emptyMatch, & conversational fast stage
     if "translateX(-50%) scale(" in content:
         v.append(f"[AG-HTML-11] Forbidden scale() transform on .kooro-launcher in {rel_path}; real LauncherPanel uses pure scale(1.0) alpha fade.")
     if re.search(r"expectsProcessStage\s*:\s*true", content):
-        missing_11 = [tok for tok in ("kooro-mascot-canvas", "未找到匹配应用", "正在流式生成", "条本地记录") if tok not in content]
+        missing_11 = [tok for tok in ("kooro-mascot-canvas", "未找到匹配应用", "k-user-bubble", "k-agent-turn", "k-stream-caret", "k-followup-composer") if tok not in content]
         if missing_11:
             v.append(f"[AG-HTML-11] {rel_path} missing 1:1 fidelity elements {missing_11}.")
 
@@ -780,6 +791,26 @@ def audit_html_file(rel_path: str, content: str) -> list[str]:
             if int(dur_str) < 9500:
                 v.append(f"[AG-HTML-12] {rel_path} has rushed scenario durationMs:{dur_str} (< 9500ms); must keep readable human pacing.")
                 break
+
+    # AG-HTML-13: Gate G-20 / G-16.K Zero Self-Explanatory UI & Pitch Deck Ban
+    for meta_slop in (
+        "正在流式生成",
+        "正在思考",
+        "正在输出",
+        "条本地记录",
+        "本地记忆库",
+        "本地记忆速答",
+        "实时输出流",
+        "只读采样分析中",
+        "logic-grid",
+        "logic-card",
+        "零闪烁删空",
+        "全程不打断",
+        "不抢编辑器",
+        "全程零抢焦点",
+    ):
+        if meta_slop in content:
+            v.append(f"[AG-HTML-13] Forbidden self-explanatory UI / meta-pitch pattern '{meta_slop}' in {rel_path}.")
 
     if "notch-island" in content or "dynamic-island" in content:
         if "#000000" not in content:
@@ -1577,8 +1608,9 @@ def run_self_test() -> int:
         .kooro-mascot-img { width: 30px; height: 30px; }
         </style></head><body>
         <div class="kooro-launcher"><img class="kooro-mascot-img" src="mascot_resting.png"><div class="kooro-search-input"></div>
-        <div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div><div class="kooro-agent-row2">后台 ⚡ 快答 Claude ⌄</div>
-        <div class="kooro-fast-card"></div><div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div><div id="keystrokeProOverlay"></div></div>
+        <div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div><div class="kooro-agent-row2">快答 ⚡ 后台 Claude ⌄</div>
+        <div class="k-user-bubble"></div><div class="k-agent-turn"><div class="k-agent-answer"></div></div><div class="k-followup-composer"></div>
+        <div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div><div id="keystrokeProOverlay"></div></div>
         <script>window.__KOORO_FLOW__={phases:["summon","input","process","result"]}; const s={expectsProcessStage:true};</script></body></html>"""
         r = _run_hook_subprocess(
             ["--agy-hook"],
@@ -1618,8 +1650,9 @@ def run_self_test() -> int:
         .kooro-mascot-img { width: 36px; height: 36px; }
         </style></head><body>
         <div class="kooro-launcher"><img class="kooro-mascot-img" src="mascot_resting.png"><div class="kooro-search-input"></div>
-        <div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div><div class="kooro-agent-row2">后台 快答 追问…</div>
-        <div class="kooro-fast-card"></div><div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div><div id="keystrokeProOverlay"></div></div>
+        <div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div><div class="kooro-agent-row2">快答 后台 追问…</div>
+        <div class="k-user-bubble"></div><div class="k-agent-turn"><div class="k-agent-answer"></div></div><div class="k-followup-composer"></div>
+        <div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div><div id="keystrokeProOverlay"></div></div>
         <script>window.__KOORO_FLOW__={phases:["summon","input","process","result"]}; const s={expectsProcessStage:true};</script></body></html>"""
         r = _run_hook_subprocess(
             ["--agy-hook"],
@@ -1642,8 +1675,9 @@ def run_self_test() -> int:
         </style></head><body>
         <div class="kooro-launcher"><img class="kooro-mascot-img" src="mascot_resting.png"><canvas class="kooro-mascot-canvas"></canvas>
         <div class="kooro-search-input"></div><div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div>
-        <div class="kooro-agent-row2">后台 快答 追问…</div><div>未找到匹配应用 正在流式生成 命中 2 条本地记录</div>
-        <div class="kooro-fast-card"></div><div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div><div id="keystrokeProOverlay"></div></div>
+        <div class="kooro-agent-row2">快答 后台</div><div>未找到匹配应用</div>
+        <div class="k-user-bubble"></div><div class="k-agent-turn"><div class="k-agent-answer"></div><span class="k-stream-caret"></span></div>
+        <div class="k-followup-composer">追问…</div><div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div><div id="keystrokeProOverlay"></div></div>
         <script>window.__KOORO_FLOW__={getSpec:()=>({scenarios:[{durationMs:6800,expectsProcessStage:true,phases:["summon","input","process","result"]}]})};</script></body></html>"""
         r = _run_hook_subprocess(
             ["--agy-hook"],
@@ -1652,6 +1686,34 @@ def run_self_test() -> int:
         )
         out18 = json.loads(r.stdout)
         assert out18["decision"] == "deny" and "AG-HTML-12" in out18["reason"], f"18 failed: {out18}"
+
+        # 19. Backtest Gate G-20 / G-16.K: AG-SLOP-3 & AG-HTML-13 block self-explanatory meta-UI & pitch decks
+        bad_swift_meta = """
+        struct LauncherFastStageView: View {
+            var body: some View {
+                VStack {
+                    Text("正在流式生成")
+                    Text("正在思考…")
+                }
+            }
+        }
+        """
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift"), "Content": bad_swift_meta}}},
+            tmp_root,
+        )
+        out19a = json.loads(r.stdout)
+        assert out19a["decision"] == "deny" and "AG-SLOP-3" in out19a["reason"] and "正在流式生成" in out19a["reason"], f"19a failed: {out19a}"
+
+        bad_html_meta = bad_rushed_html.replace("</body>", '<div class="logic-grid"><div class="logic-card">正在流式生成 · 命中 2 条本地记录</div></div></body>')
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / ".private/meta-slop.html"), "Content": bad_html_meta}}},
+            tmp_root,
+        )
+        out19b = json.loads(r.stdout)
+        assert out19b["decision"] == "deny" and "AG-HTML-13" in out19b["reason"], f"19b failed: {out19b}"
 
     print("AGENT_GUARD_SELFTEST_OK")
     return 0

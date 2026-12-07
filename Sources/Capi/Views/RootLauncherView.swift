@@ -47,8 +47,15 @@ struct RootLauncherView: View {
             increaseContrast: increaseContrast,
             reduceTransparency: reduceTransparency
         )
+        let isFastConversationalStage = (model.launcherStageMode == .fast && model.quickNotePayload == nil)
 
         VStack(spacing: 0) {
+            if isFastConversationalStage {
+                measuredDetailStage(topPadding: 2) {
+                    LauncherFastStageView(model: model, surface: resolvedSurface)
+                }
+            }
+
             LauncherSearchWellView(model: model, palette: palette, surface: resolvedSurface)
 
             Group {
@@ -66,6 +73,8 @@ struct RootLauncherView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
+                } else if isFastConversationalStage {
+                    LauncherFastStageFooterView(model: model, surface: resolvedSurface)
                 } else {
                     Group {
                         switch model.launcherStageMode {
@@ -94,9 +103,7 @@ struct RootLauncherView: View {
                                 LauncherRunningStageView(model: model, workerID: workerID, surface: resolvedSurface)
                             }
                         case .fast:
-                            measuredDetailStage {
-                                LauncherFastStageView(model: model, surface: resolvedSurface)
-                            }
+                            EmptyView()
                         case .recall(let entryID):
                             measuredDetailStage {
                                 LauncherRecallStageView(model: model, entryID: entryID, surface: resolvedSurface)
@@ -171,7 +178,10 @@ struct RootLauncherView: View {
     }
 
     @ViewBuilder
-    private func measuredDetailStage<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    private func measuredDetailStage<Content: View>(
+        topPadding: CGFloat = 6,
+        @ViewBuilder _ content: () -> Content
+    ) -> some View {
         content()
             .fixedSize(horizontal: false, vertical: true)
             .background {
@@ -179,7 +189,7 @@ struct RootLauncherView: View {
                     Color.clear.preference(key: LauncherStageHeightKey.self, value: proxy.size.height / max(0.5, z))
                 }
             }
-            .padding(.top, 6.z(z))
+            .padding(.top, topPadding.z(z))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 

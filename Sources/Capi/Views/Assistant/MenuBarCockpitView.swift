@@ -1977,10 +1977,6 @@ struct MenuBarCockpitView: View {
                 streamingActivityIndicator
                     .accessibilityHidden(true)
 
-                Text(trimmed.isEmpty ? "正在思考…" : "正在输出…")
-                    .font(.system(size: 11.5.z(z), weight: .semibold))
-                    .foregroundStyle(resolvedInk)
-
                 compactTag(badge)
 
                 Spacer(minLength: 4.z(z))

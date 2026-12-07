@@ -126,6 +126,13 @@ enum LauncherAgentRoute: String, Equatable, Hashable, Sendable {
     case fastAnswer
 }
 
+struct FastConversationTurn: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let query: String
+    let answerMarkdown: String
+    let citations: [CockpitNoteCitation]
+}
+
 struct LauncherSteeringNote: Identifiable, Equatable, Sendable {
     let id = UUID()
     let text: String
@@ -308,7 +315,8 @@ final class CapiAppModel {
             }
         }
     }
-    var launcherAgentRoute: LauncherAgentRoute = .background
+    var launcherAgentRoute: LauncherAgentRoute = .fastAnswer
+    var fastConversationHistory: [FastConversationTurn] = []
     var dismissedLauncherTrayEntryIDs: Set<UUID> = []
     var workerSteeringNotes: [UUID: [LauncherSteeringNote]] = [:]
     var cancelledWorkersInStage: [UUID: CockpitActiveWorker] = [:]
@@ -826,7 +834,8 @@ final class CapiAppModel {
 
         if mode == .launcher {
             self.launcherStageMode = .idle
-            self.launcherAgentRoute = .background
+            self.launcherAgentRoute = .fastAnswer
+            self.fastConversationHistory = []
             self.wasAgentIntent = false
             self.measuredLauncherStageHeight = nil
             self.launcherPastedChips = []
@@ -922,15 +931,18 @@ final class CapiAppModel {
             let outerVerticalPadding: CGFloat = 16
             let chipsExtra: CGFloat = launcherPastedChips.isEmpty ? 0 : 30
             let multilineExtra: CGFloat = max(0, launcherComposerHeight - 22)
-            let baseWell: CGFloat = isAgentComposeIntent ? 86 : 51
+            let isFastStage = (launcherStageMode == .fast && !isQuickNoteCommand)
+            let baseWell: CGFloat = isFastStage ? 45 : (isAgentComposeIntent ? 86 : 51)
             let searchWellHeight: CGFloat = baseWell + chipsExtra + multilineExtra
+            let fastFooterExtra: CGFloat = isFastStage ? 32 : 0
+            let stageTopGap: CGFloat = isFastStage ? 2.0 : 6.0
             let maxLauncherH = max(440.0, 355.0 + searchWellHeight)
 
             if let measured = measuredLauncherStageHeight,
                !isSnapshotMode,
                launcherStageMode != .idle || isQuickNoteCommand
             {
-                return min(maxLauncherH, outerVerticalPadding + searchWellHeight + 6.0 + measured)
+                return min(maxLauncherH, outerVerticalPadding + searchWellHeight + stageTopGap + measured + fastFooterExtra)
             }
 
             if isQuickNoteCommand {
@@ -963,13 +975,14 @@ final class CapiAppModel {
                 return min(maxLauncherH, outerVerticalPadding + searchWellHeight + stageHeight)
 
             case .fast:
-                if assistantInlineMode == .answering {
-                    return outerVerticalPadding + searchWellHeight + 132.0
+                let historyExtra = CGFloat(min(fastConversationHistory.count, 2)) * 78.0
+                if assistantInlineMode == .answering && fastConversationHistory.isEmpty {
+                    return min(maxLauncherH, outerVerticalPadding + searchWellHeight + fastFooterExtra + 96.0)
                 }
-                let lineCount = max(3, min(8, assistantAnswerMarkdown.components(separatedBy: .newlines).count + 2))
-                let citationExtra: CGFloat = assistantSourceCitations.isEmpty ? 0 : 32
-                let stageHeight = CGFloat(lineCount) * 20.0 + citationExtra + 92.0
-                return min(maxLauncherH, max(210.0, outerVerticalPadding + searchWellHeight + stageHeight))
+                let lineCount = max(2, min(8, assistantAnswerMarkdown.components(separatedBy: .newlines).count + 1))
+                let citationExtra: CGFloat = assistantSourceCitations.isEmpty ? 0 : 30
+                let stageHeight = historyExtra + CGFloat(lineCount) * 21.0 + citationExtra + 62.0
+                return min(maxLauncherH, max(172.0, outerVerticalPadding + searchWellHeight + fastFooterExtra + stageHeight))
 
             case .recall(let entryID):
                 let entry = timelineEntries.first(where: { $0.id == entryID })
@@ -1675,7 +1688,7 @@ final class CapiAppModel {
                 mode = .recall
             }
         case .fast:
-            mode = (assistantInlineMode == .answering) ? .fastLoading : .fastSettled
+            mode = (assistantInlineMode == .answering || isStreamingInlineAnswer) ? .fastLoading : .fastSettled
         case .recall:
             mode = .recall
         case .meeting:
@@ -1776,6 +1789,7 @@ final class CapiAppModel {
         assistantAnswerMarkdown = ""
         assistantSourceCitations = []
         assistantErrorMessage = nil
+        fastConversationHistory = []
     }
 
     func stopInlineAssistantAnswer() {
@@ -1910,6 +1924,7 @@ final class CapiAppModel {
     func dispatchPromptToBackgroundFromLauncher(_ rawPrompt: String) {
         let prompt = rawPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
+        fastConversationHistory = []
         launcherStageMode = .idle
         selectedLauncherIndex = 0
         mascot.impulse(squash: 0.86, nodPitch: 0.34, happyMs: 850)
@@ -2046,9 +2061,9 @@ final class CapiAppModel {
         }
     }
 
-    /// Touchpoint B (Route 2 - `⌘↵`): Performs an inline quick answer inside the Launcher panel
-    /// backed by `FileMemoryVault` + `TodoStore`, optionally streamed token-by-token from the ready
-    /// Coding Plan CLI, with graceful offline degradation when no CLI is available.
+    /// Touchpoint B (Route 1 - `↵` in `.fastAnswer` default route, or `.fast` multi-turn follow-up):
+    /// Performs an inline quick answer inside the Launcher panel backed by `FileMemoryVault` + `TodoStore`,
+    /// streamed token-by-token from the ready Coding Plan CLI with graceful offline fallback.
     func answerInlineInLauncher(explicitQuery: String? = nil, contextBlock: String? = nil) {
         inlineAnswerCancelClosure?()
         inlineAnswerCancelClosure = nil
@@ -2063,10 +2078,30 @@ final class CapiAppModel {
         let isMeetingLookup = (explicitQuery == nil) && isMeetingCommandQuery && extractedMeetingCommandTitle == nil
         let effectiveQuery = isMeetingLookup ? "" : ((explicitQuery == nil ? extractedMeetingCommandTitle : nil) ?? rawClean)
 
+        if launcherStageMode == .fast {
+            let priorAnswer = assistantAnswerMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !lastFastQuery.isEmpty && !priorAnswer.isEmpty {
+                fastConversationHistory.append(
+                    FastConversationTurn(
+                        id: UUID(),
+                        query: lastFastQuery,
+                        answerMarkdown: priorAnswer,
+                        citations: assistantSourceCitations
+                    )
+                )
+                if fastConversationHistory.count > 4 {
+                    fastConversationHistory = Array(fastConversationHistory.suffix(4))
+                }
+            }
+        } else {
+            fastConversationHistory = []
+        }
+
         if !effectiveQuery.isEmpty {
             lastFastQuery = effectiveQuery
         }
 
+        measuredLauncherStageHeight = nil
         assistantInlineMode = .answering
         isStreamingInlineAnswer = false
         assistantAnswerMarkdown = ""
@@ -2083,7 +2118,16 @@ final class CapiAppModel {
         let todoSnapshot = todoStore.items
         let readyHarness = selectedOrReadyHarnessKind()
         let runner = harnessRunner
-        let hasExplicitContext = !(contextBlock?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let combinedThreadContext: String? = {
+            var parts: [String] = fastConversationHistory.map {
+                "用户：\($0.query)\nKooro：\($0.answerMarkdown)"
+            }
+            if let extra = contextBlock?.trimmingCharacters(in: .whitespacesAndNewlines), !extra.isEmpty {
+                parts.append(extra)
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+        }()
+        let hasExplicitContext = !(combinedThreadContext?.isEmpty ?? true)
 
         inlineAnswerTask = Task { @MainActor [weak self] in
             let retrieval = await Task.detached(priority: .userInitiated) {
@@ -2107,7 +2151,7 @@ final class CapiAppModel {
                     guardrails: vault.readGuardrails(),
                     hits: retrieval.hits,
                     todos: retrieval.matchingTodos,
-                    contextBlock: contextBlock
+                    contextBlock: combinedThreadContext
                 )
                 let accumulator = StreamingChunkAccumulator()
                 self.isStreamingInlineAnswer = true
@@ -2331,19 +2375,31 @@ final class CapiAppModel {
                 let composed = composedLauncherText()
                 if !composed.isEmpty {
                     if commandModifier {
-                        dispatchPromptToBackgroundFromLauncher(composed)
+                        var threadLines = fastConversationHistory.map { "用户：\($0.query)\nKooro：\($0.answerMarkdown)" }
+                        let currentAns = assistantAnswerMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !lastFastQuery.isEmpty && !currentAns.isEmpty {
+                            threadLines.append("用户：\(lastFastQuery)\nKooro：\(currentAns)")
+                        }
+                        let contextualPrompt = threadLines.isEmpty
+                            ? composed
+                            : "[此前对话]\n\(threadLines.joined(separator: "\n\n"))\n\n[新问题]\n\(composed)"
+                        dispatchPromptToBackgroundFromLauncher(contextualPrompt)
                         clearLauncherComposer()
                     } else {
-                        let priorAnswer = assistantAnswerMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
-                        answerInlineInLauncher(
-                            explicitQuery: composed,
-                            contextBlock: priorAnswer.isEmpty ? nil : priorAnswer
-                        )
+                        answerInlineInLauncher(explicitQuery: composed)
                     }
                     return
                 }
                 if commandModifier && !lastFastQuery.isEmpty {
-                    dispatchPromptToBackgroundFromLauncher(lastFastQuery)
+                    var threadLines = fastConversationHistory.map { "用户：\($0.query)\nKooro：\($0.answerMarkdown)" }
+                    let currentAns = assistantAnswerMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !currentAns.isEmpty {
+                        threadLines.append("用户：\(lastFastQuery)\nKooro：\(currentAns)")
+                    }
+                    let escalatePrompt = threadLines.isEmpty
+                        ? lastFastQuery
+                        : "[此前对话]\n\(threadLines.joined(separator: "\n\n"))\n\n[转后台深度排查]\n\(lastFastQuery)"
+                    dispatchPromptToBackgroundFromLauncher(escalatePrompt)
                 }
                 return
 
@@ -2395,7 +2451,9 @@ final class CapiAppModel {
 
             case .idle:
                 if isAgentComposeIntent {
-                    if commandModifier || launcherAgentRoute == .fastAnswer {
+                    if commandModifier {
+                        dispatchBackgroundAssistantTask()
+                    } else if launcherAgentRoute == .fastAnswer {
                         answerInlineInLauncher()
                     } else {
                         dispatchBackgroundAssistantTask()
@@ -2771,8 +2829,9 @@ final class CapiAppModel {
         launcherPastedChips = []
         launcherComposerHeight = 22
         wasAgentIntent = false
+        fastConversationHistory = []
         launcherQuery = ""
-        launcherAgentRoute = .background
+        launcherAgentRoute = .fastAnswer
         launcherStageMode = .idle
         mascot.impulse(squash: 0.94, nodPitch: 0.14)
         recomputeLauncherResults()
@@ -3396,7 +3455,7 @@ final class CapiAppModel {
                 briefFootprints.append("\(prefix)：\(note.title)")
             }
             if briefFootprints.isEmpty && assimilateReport.totalSaved > 0 {
-                briefFootprints.append("已归档会议纪要至本地记忆库")
+                briefFootprints.append("已归档会议纪要")
             }
 
             let briefMarkdown = Self.buildMeetingBriefTimelineMarkdown(
@@ -4872,9 +4931,9 @@ final class CapiAppModel {
                 return actions
 
             case .fast:
-                if isStreamingInlineAnswer {
+                if assistantInlineMode == .answering || isStreamingInlineAnswer {
                     return [
-                        ContextualAction(id: "stopFast", title: "停止流式生成", symbolName: "stop.circle", shortcut: "⌘.", isDestructive: true)
+                        ContextualAction(id: "stopFast", title: "停止回答", symbolName: "stop.circle", shortcut: "⌘.", isDestructive: true)
                     ]
                 }
                 var actions: [ContextualAction] = []
@@ -5900,9 +5959,9 @@ final class CapiAppModel {
 
         if lines.isEmpty {
             if query.isEmpty {
-                return "本地记忆库 `~/.kooro/memory/` 暂未沉淀记录。输入 `记住：...` 即可快速归档常驻红线或事实。"
+                return "`~/.kooro/memory/` 暂未沉淀记录。输入 `记住：...` 即可快速归档常驻红线或事实。"
             }
-            return "本地记忆库中暂未找到与「\(query)」直接相关的记录。可按 `↵` 交给本地 Coding Plan CLI 深度排查，或输入 `记住：...` 主动沉淀知识。"
+            return "暂未找到与「\(query)」直接相关的本地记录。可按 `⌘↵` 派发后台深度排查，或输入 `记住：...` 主动沉淀知识。"
         }
 
         return lines.joined(separator: "\n")
