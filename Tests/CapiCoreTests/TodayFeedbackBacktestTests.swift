@@ -725,6 +725,209 @@ final class TodayFeedbackBacktestTests: XCTestCase {
         XCTAssertTrue(failures.contains { $0.contains("G-16.E") }, "Expected duplicated query / missing 追问… / missing process footer rejection, got \(failures)")
     }
 
+    func testBacktest14_DeleteInputFlashBottomOriginDropAndGhostOverlapRejected() {
+        // Reproduces exact 20261207121925.mp4 bottom-origin drop + ghost overlap + CJK backspace hysteresis failure
+        let badRoot = """
+        struct CapiPanelRootView: View {
+            var body: some View {
+                ZStack { EmptyView() }
+                    .frame(width: scaledCardWidth, height: scaledCardHeight)
+                    .animation(CapiMotion.layout(reduceMotion: false), value: model.desiredPanelWidth)
+                    .animation(CapiMotion.layout(reduceMotion: false), value: model.desiredPanelHeight)
+            }
+        }
+        """
+        let badWell = """
+        struct LauncherSearchWellView: View {
+            var body: some View {
+                VStack { EmptyView() }
+                    .animation(CapiMotion.standard(reduceMotion: false), value: model.isAgentComposeIntent)
+                    .animation(CapiMotion.emphasized(reduceMotion: false), value: trailingWellAction)
+            }
+        }
+        """
+        let badLauncher = """
+        struct RootLauncherView: View {
+            var body: some View {
+                Group { EmptyView() }
+                    .animation(CapiMotion.standard(reduceMotion: false), value: model.launcherStageMode)
+            }
+        }
+        """
+        let badPanel = """
+        func updateSizeKeepingTopCenter(width: CGFloat, height: CGFloat) {
+            self.setFrame(nextFrame, display: true)
+            self.zoomHostView.applyLayout(logicalSize: .zero, effectiveScale: 1.0)
+            Task { try? await Task.sleep(for: .seconds(0.3)) }
+        }
+        func updateHeightKeepingTopEdge(_ h: CGFloat) {}
+        """
+        let badModel = """
+        var isAgentComposeIntent: Bool {
+            if wasAgentIntent && trimmed.count >= 8 { return true }
+            return false
+        }
+        """
+
+        let failures = UIUXPhilosophyGateTests.validateZeroFlashResizeAndDeleteGate(
+            panelSource: badPanel,
+            modelSource: badModel,
+            capiPanelRootSource: badRoot,
+            searchWellSource: badWell,
+            launcherViewSource: badLauncher
+        )
+        XCTAssertTrue(failures.contains { $0.contains("alignment: .top") }, "Expected top alignment enforcement, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("desiredPanelHeight") }, "Expected desiredPanelHeight animation rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("isAgentComposeIntent") }, "Expected isAgentComposeIntent animation rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("launcherStageMode") }, "Expected launcherStageMode animation rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("CoreAnimation actions") }, "Expected CATransaction requirement, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("Task.sleep") }, "Expected Task.sleep shrink rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("applyLayout BEFORE setFrame") }, "Expected applyLayout-before-setFrame enforcement, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("CJK backspace") }, "Expected CJK hysteresis enforcement, got \(failures)")
+    }
+
+    @MainActor
+    func testBacktest15_FakeScaleAutoFastRouteSkippedEmptyMatchAndStaticJumpHTMLRejected() async throws {
+        // Reproduces drifted prototype behavior: scale(0.97), auto 快答 without Tab/⌘↵,
+        // skipped 1-char 未找到匹配应用, missing 正在流式生成, invented copy, and 220px resize flash
+        let driftedBehaviorHTML = """
+        <!doctype html>
+        <html lang="zh-CN" data-kooro-prototype="v1">
+        <head><meta charset="utf-8"><style>
+          * { box-sizing: border-box; }
+          :root {
+            --capi-launcher-width: 560px;
+            --capi-launcher-idle-height: 368px;
+            --capi-radius-shell: 22px;
+            --capi-radius-inner: 14px;
+            --capi-radius-icon-tile: 6px;
+            --capi-radius-keycap: 5px;
+            --capi-search-font-size: 15.5px;
+            --capi-panel-opaque: #252927;
+            --capi-ink: #F5F7F6;
+          }
+          .kooro-launcher {
+            width: var(--capi-launcher-width);
+            border-radius: var(--capi-radius-shell);
+            background: rgba(19, 22, 25, 0.90);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            color: var(--capi-ink);
+            padding: 8px 0;
+            position: absolute;
+            left: 50%;
+            top: 44px;
+            transform: translateX(-50%) scale(0.97);
+          }
+          .kooro-search-well { padding: 10px 18px; }
+          .k-well-row1 { height: 30px; display: flex; align-items: center; }
+          .kooro-mascot-wrap { width: 30px; height: 30px; display: inline-flex; }
+          .kooro-mascot-img { width: 36px; height: 36px; }
+          .kooro-search-input { font-size: var(--capi-search-font-size); }
+          .k-placeholder { font-size: var(--capi-search-font-size); }
+          .kooro-clipboard-pill, .k-route-opt, .k-menu-pill, .k-send-circle { display: inline-flex; align-items: center; }
+          .kooro-agent-row2 { margin-top: 8px; height: 26px; display: none; }
+          .k-idle-tray { height: 300px; display: block; }
+          .k-settled-q { font-size: 15px; }
+          .kooro-fast-card { border-radius: var(--capi-radius-inner); }
+          #keystrokeProOverlay { opacity: 0; }
+        </style></head>
+        <body>
+          <div class="kooro-launcher" id="launcherEl">
+            <div class="kooro-search-well">
+              <div class="k-well-row1">
+                <div class="kooro-mascot-wrap"><img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro"></div>
+                <div class="kooro-search-input" id="queryEl"></div>
+                <span class="k-placeholder" id="phEl">搜索…</span>
+                <div class="kooro-clipboard-pill" id="clipEl"><svg width="10" height="10"></svg><span>剪贴板 ⇧⌘V</span></div>
+              </div>
+              <div class="kooro-agent-row2" id="row2El">
+                <span class="k-route-opt"><svg width="10" height="10"></svg><span>后台</span></span>
+                <span class="k-route-opt active"><svg width="10" height="10"></svg><span>快答</span></span>
+                <span class="k-menu-pill"><svg width="10" height="10"></svg><span>Claude</span></span>
+                <span class="k-menu-pill"><svg width="10" height="10"></svg><span>Auto</span></span>
+                <span class="k-send-circle"><svg width="10" height="10"></svg></span>
+              </div>
+            </div>
+            <div class="k-idle-tray" id="trayEl"></div>
+            <div class="kooro-process-active" id="procEl" style="display:none;">loading</div>
+            <div id="fastStageEl" style="display:none;">
+              <div class="k-settled-q">刚才看的云服务报价是多少</div>
+              <div class="k-settled-meta">本机定位天气 + 编造解释文案</div>
+              <div class="kooro-fast-card" id="resEl">answer</div>
+            </div>
+            <div class="kooro-stage-footer" id="footEl" style="display:none;">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
+          </div>
+          <div id="keystrokeProOverlay"><span class="kp-keycap">⌘</span><span class="kp-keycap">⌘</span></div>
+          <script>
+            const launcherEl = document.getElementById("launcherEl");
+            const q = document.getElementById("queryEl");
+            const ph = document.getElementById("phEl");
+            const clip = document.getElementById("clipEl");
+            const tray = document.getElementById("trayEl");
+            const row2 = document.getElementById("row2El");
+            const proc = document.getElementById("procEl");
+            const res = document.getElementById("fastStageEl");
+            const foot = document.getElementById("footEl");
+            const ov = document.getElementById("keystrokeProOverlay");
+            const txt = "今天天气怎么样需要带伞吗";
+            window.__KOORO_FLOW__ = {
+              getSpec: () => ({
+                scenarios: [0, 1, 2, 3].map(idx => ({
+                  id: "s" + idx, durationMs: 3200, expectsTypedQuery: idx < 3, expectsProcessStage: idx < 3,
+                  phases: [
+                    { name: "summon", startMs: 0, endMs: 400 },
+                    { name: "input", startMs: 400, endMs: 1400 },
+                    { name: "process", startMs: 1400, endMs: 2200 },
+                    { name: "result", startMs: 2200, endMs: 3200 }
+                  ],
+                  keystrokes: [
+                    { tStart: 120, tPeak: 220, tEnd: 360, fadeOutMs: 220, keycaps: ["⌘", "⌘"] },
+                    { tStart: 1200, tPeak: 1280, tEnd: 1400, fadeOutMs: 220, keycaps: ["↵"] }
+                  ]
+                }))
+              }),
+              seek(scIdx, t) {
+                const isIdle = t < 400;
+                const isIn = t >= 400 && t < 1400;
+                const isProc = t >= 1400 && t < 2200;
+                const isRes = t >= 2200;
+                if (isIn) {
+                  q.textContent = txt.slice(0, Math.max(1, Math.round(((t - 400) / 900) * txt.length)));
+                } else {
+                  q.textContent = "";
+                }
+                ph.textContent = (isProc || isRes) ? "追问…" : "搜索…";
+                ph.style.display = q.textContent ? "none" : "inline";
+                clip.style.display = isIdle ? "inline-flex" : "none";
+                tray.style.display = (isIdle || (t >= 1100 && t < 1200)) ? "block" : "none";
+                if (t >= 1100 && t < 1200) tray.style.height = "152px"; else tray.style.height = "300px";
+                row2.style.display = isIn ? "flex" : "none";
+                proc.style.display = isProc ? "block" : "none";
+                res.style.display = isRes ? "block" : "none";
+                foot.style.display = (isProc || isRes) ? "flex" : "none";
+                ov.style.opacity = ((t >= 120 && t <= 360) || (t >= 1200 && t <= 1400)) ? "1" : "0";
+              }
+            };
+          </script>
+        </body></html>
+        """
+
+        let failures = try await PrototypeFidelityValidator.validate(
+            html: driftedBehaviorHTML,
+            baseURL: URL(fileURLWithPath: NSTemporaryDirectory()),
+            contextName: "backtest-15-fake-scale-auto-fast.html"
+        )
+        XCTAssertTrue(failures.contains { $0.contains("G-16.F") && $0.contains("scale") }, "Expected scale(0.97) rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.F") && $0.contains("Engine · Model") }, "Expected missing Engine · Model rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.F") && $0.contains("13px") }, "Expected wrong .k-settled-q font size rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.F") && $0.contains("命中") }, "Expected invented settled meta subline rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.G") && $0.contains("emptyAppMatchView") }, "Expected missing emptyMatch rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.G") && $0.contains("intermediate") }, "Expected intermediate resize height rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.H") && $0.contains("Tab") }, "Expected plain Return auto-快答 rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.H") && $0.contains("后台") }, "Expected non-default 快答 start rejection, got \(failures)")
+        XCTAssertTrue(failures.contains { $0.contains("G-16.I") }, "Expected missing Canvas / streaming rejection, got \(failures)")
+    }
+
     private static func minimalValidPrototypeHTML() -> String {
         """
         <!doctype html>

@@ -734,12 +734,81 @@ final class UIUXPhilosophyGateTests: XCTestCase {
         let panelSource = try readSource("Sources/Capi/App/LauncherPanel.swift")
         let modelSource = try readSource("Sources/Capi/State/CapiAppModel.swift")
         let launcherView = try readSource("Sources/Capi/Views/RootLauncherView.swift")
-        let failures = Self.validateZeroJitterMotion(
+        let capiPanelRootView = try readSource("Sources/Capi/Views/CapiPanelRootView.swift")
+        let searchWellView = try readSource("Sources/Capi/Views/Launcher/LauncherSearchWellView.swift")
+        var failures = Self.validateZeroJitterMotion(
             panelSource: panelSource,
             modelSource: modelSource,
             launcherViewSource: launcherView
         )
+        failures.append(
+            contentsOf: Self.validateZeroFlashResizeAndDeleteGate(
+                panelSource: panelSource,
+                modelSource: modelSource,
+                capiPanelRootSource: capiPanelRootView,
+                searchWellSource: searchWellView,
+                launcherViewSource: launcherView
+            )
+        )
         XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
+
+    /// Gate G-19: Eliminates bottom-origin SwiftUI/AppKit resize flash & ghost control overlaps across keystroke/delete.
+    static func validateZeroFlashResizeAndDeleteGate(
+        panelSource: String,
+        modelSource: String,
+        capiPanelRootSource: String,
+        searchWellSource: String,
+        launcherViewSource: String
+    ) -> [String] {
+        var failures: [String] = []
+        let rootStripped = stripSwiftCommentsPreservingLines(capiPanelRootSource)
+        if !rootStripped.contains(".frame(width: scaledCardWidth, height: scaledCardHeight, alignment: .top)") {
+            failures.append("Gate G-19: CapiPanelRootView must pin container frame with alignment: .top to prevent bottom-origin delete flash")
+        }
+        for bad in ["value: model.desiredPanelHeight", "value: model.desiredPanelWidth", "value: model.surfaceMode"] where rootStripped.contains(bad) {
+            failures.append("Gate G-19: CapiPanelRootView must not animate '\(bad)' (collides with synchronous NSPanel resize)")
+        }
+
+        let wellStripped = stripSwiftCommentsPreservingLines(searchWellSource)
+        for bad in ["value: model.isAgentComposeIntent", "value: trailingWellAction"] where wellStripped.contains(bad) {
+            failures.append("Gate G-19: LauncherSearchWellView must not animate '\(bad)' (ghost overlaps tray/empty-match on delete)")
+        }
+
+        let launcherStripped = stripSwiftCommentsPreservingLines(launcherViewSource)
+        for bad in ["value: model.launcherStageMode", "value: model.quickNotePayload"] where launcherStripped.contains(bad) {
+            failures.append("Gate G-19: RootLauncherView must not animate '\(bad)' across top-pinned panel height changes")
+        }
+
+        let panelStripped = stripSwiftCommentsPreservingLines(panelSource)
+        if let resizeRange = panelStripped.range(of: "func updateSizeKeepingTopCenter("),
+           let nextFuncRange = panelStripped.range(of: "func updateHeightKeepingTopEdge(", range: resizeRange.upperBound..<panelStripped.endIndex)
+        {
+            let body = String(panelStripped[resizeRange.lowerBound..<nextFuncRange.lowerBound])
+            if !body.contains("CATransaction.setDisableActions(true)") {
+                failures.append("Gate G-19: LauncherPanel.updateSizeKeepingTopCenter must disable implicit CoreAnimation actions")
+            }
+            if body.contains("Task.sleep") {
+                failures.append("Gate G-19: LauncherPanel.updateSizeKeepingTopCenter must not defer shrink via Task.sleep")
+            }
+            if let applyIdx = body.range(of: "self.zoomHostView.applyLayout(")?.lowerBound,
+               let setFrameIdx = body.range(of: "self.setFrame(nextFrame")?.lowerBound
+            {
+                if applyIdx >= setFrameIdx {
+                    failures.append("Gate G-19: LauncherPanel.updateSizeKeepingTopCenter must call zoomHostView.applyLayout BEFORE setFrame")
+                }
+            } else {
+                failures.append("Gate G-19: LauncherPanel.updateSizeKeepingTopCenter must call both applyLayout and setFrame(nextFrame, display: true)")
+            }
+        } else {
+            failures.append("Gate G-19: Unable to locate updateSizeKeepingTopCenter in LauncherPanel.swift")
+        }
+
+        let modelStripped = stripSwiftCommentsPreservingLines(modelSource)
+        if modelStripped.contains("wasAgentIntent && trimmed.count >= 8") {
+            failures.append("Gate G-19: CapiAppModel CJK backspace hysteresis must keep active compose until cleared, not drop at count < 8")
+        }
+        return failures
     }
 
     static func validateZeroJitterMotion(

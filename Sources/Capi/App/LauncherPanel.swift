@@ -51,6 +51,7 @@ final class FlippedZoomHostView: NSView {
         hostingView.translatesAutoresizingMaskIntoConstraints = true
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+        hostingView.layerContentsPlacement = .topLeft
         addSubview(hostingView)
         applyLayout(logicalSize: logicalSize, effectiveScale: scale)
     }
@@ -767,54 +768,25 @@ final class LauncherPanel: NSPanel {
             height: targetHeight
         )
 
-        let isGrowingOrReflowingWidthOrScale =
-            (targetWidth > frame.width + 0.5)
-            || (targetHeight > frame.height + 0.5)
-            || (abs(lastContentWidth - width) > 0.5)
-            || (abs(currentEffectiveScale - effectiveScale) > 0.001)
-        let effectiveRM = reduceMotion ?? (lastPresentedReduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-
+        let _ = (animated, reduceMotion)
         resizeGeneration &+= 1
         currentEffectiveScale = effectiveScale
         lastContentWidth = width
 
-        if !animated || effectiveRM || isGrowingOrReflowingWidthOrScale {
-            // Top-pinned synchronous bounds update: never animate AppKit's bottom-left window origin
-            // (which causes vertical top-edge bounce). SwiftUI handles card reveal inside `shadowGutter`.
-            CapiMotion.runAppKitResize(reduceMotion: true) {
-                self.setFrame(nextFrame, display: true)
-                self.zoomHostView.applyLayout(
-                    logicalSize: NSSize(width: logicalW, height: logicalH),
-                    effectiveScale: effectiveScale,
-                    layoutImmediately: true
-                )
-            }
-            invalidateShadow()
-            return
+        // Top-pinned synchronous bounds update for both grow and shrink (no delayed shrink race,
+        // no CATransaction implicit animation, hostingView laid out before setFrame).
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CapiMotion.runAppKitResize(reduceMotion: true) {
+            self.zoomHostView.applyLayout(
+                logicalSize: NSSize(width: logicalW, height: logicalH),
+                effectiveScale: effectiveScale,
+                layoutImmediately: true
+            )
+            self.setFrame(nextFrame, display: true)
         }
-
-        // Pure vertical shrink phase (curtain from bottom): keep the transparent `NSPanel` and
-        // top-aligned `zoomHostView` at the current taller bounds while SwiftUI smoothly contracts
-        // `scaledCardHeight` upward (`alignment: .top`), then trim the window bounds once settled.
-        let expectedResize = resizeGeneration
-        let trimDelay = CapiMotion.appKitResizeDuration(reduceMotion: false) + 0.02
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(trimDelay))
-            guard let self,
-                  self.resizeGeneration == expectedResize,
-                  self.isVisible,
-                  !self.isDismissing
-            else { return }
-            CapiMotion.runAppKitResize(reduceMotion: true) {
-                self.setFrame(nextFrame, display: false)
-                self.zoomHostView.applyLayout(
-                    logicalSize: NSSize(width: logicalW, height: logicalH),
-                    effectiveScale: effectiveScale,
-                    layoutImmediately: true
-                )
-            }
-            self.invalidateShadow()
-        }
+        CATransaction.commit()
+        invalidateShadow()
     }
 
     /// Backward-compatible wrapper preserving current visible width while keeping top edge pinned.

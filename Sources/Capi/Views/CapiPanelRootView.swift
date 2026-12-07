@@ -81,11 +81,6 @@ struct CapiPanelRootView: View {
                     }
                 }
                 .id(model.surfaceMode)
-                .transition(CapiMotion.popTransition(reduceMotion: reduceMotion, scale: 0.98))
-                .animation(
-                    CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-                    value: model.surfaceMode
-                )
 
                 // Launcher transient status toast overlay (F-7b, M-24)
                 if model.surfaceMode == .launcher,
@@ -154,15 +149,7 @@ struct CapiPanelRootView: View {
                 )
             }
         }
-        .frame(width: scaledCardWidth, height: scaledCardHeight)
-        .animation(
-            CapiMotion.layout(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-            value: model.desiredPanelWidth
-        )
-        .animation(
-            CapiMotion.layout(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-            value: model.desiredPanelHeight
-        )
+        .frame(width: scaledCardWidth, height: scaledCardHeight, alignment: .top)
         .animation(
             model.isActionsPopoverOpen
                 ? CapiMotion.present(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode)

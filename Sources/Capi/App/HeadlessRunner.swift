@@ -1537,11 +1537,16 @@ enum HeadlessRunner {
         RunLoop.current.run(until: Date().addingTimeInterval(0.06))
 
         let baselineCardTopY = panel.frame.maxY - LauncherPanel.shadowGutter
+        let baselineInputOffsetFromTop: CGFloat? = Self.measureFocusableInputTopOffsetPt(panel: panel, hostingView: hostingView)
         var maxCardTopDrift: CGFloat = 0
+        var maxInputTopDrift: CGFloat = 0
+        var maxPresInputDrift: CGFloat = 0
         var maxHostTear: CGFloat = 0
+        var maxGeomCAAnims = 0
+        var maxBitmapTopDriftPt: CGFloat = 0
         var totalSamples = 0
 
-        func pumpAndSample(for duration: TimeInterval) {
+        func pumpAndSample(for duration: TimeInterval, allowInputCheck: Bool = true) {
             let steps = max(1, Int((duration / 0.008).rounded()))
             for _ in 0..<steps {
                 panel.zoomHostView.layoutSubtreeIfNeeded()
@@ -1550,7 +1555,49 @@ enum HeadlessRunner {
                 let cardTopY = panel.frame.maxY - LauncherPanel.shadowGutter
                 maxCardTopDrift = max(maxCardTopDrift, abs(cardTopY - baselineCardTopY))
                 maxHostTear = max(maxHostTear, abs(panel.frame.height - panel.zoomHostView.frame.height))
+                if allowInputCheck,
+                   let baseIn = baselineInputOffsetFromTop,
+                   let curIn = Self.measureFocusableInputTopOffsetPt(panel: panel, hostingView: hostingView)
+                {
+                    maxInputTopDrift = max(maxInputTopDrift, abs(curIn - baseIn))
+                }
+                if allowInputCheck,
+                   let baseIn = baselineInputOffsetFromTop,
+                   let presIn = Self.measureInputPresentationTopOffsetPt(panel: panel, hostingView: hostingView)
+                {
+                    maxPresInputDrift = max(maxPresInputDrift, abs(presIn - baseIn))
+                }
+                maxGeomCAAnims = max(maxGeomCAAnims, Self.countGeometryCALayerAnimations(in: panel.zoomHostView.layer))
                 RunLoop.current.run(until: Date().addingTimeInterval(0.008))
+            }
+        }
+
+        // 0. Gate G-19: CJK Compose -> Backspace Hysteresis -> Instant Delete-All (`""`) Zero-Flash Stress Cycle
+        let baselineBitmapTopPt = Self.measureRenderedCardTopOffsetPt(
+            captureView: panel.zoomHostView,
+            shadowGutter: LauncherPanel.shadowGutter
+        )
+        let cjkSequence = ["j", "ji", "今", "今天", "今天天气怎么样", "今天", "今", "", "今天天气怎么样", ""]
+        var sawCompose = false
+        var hysteresisMaintained = false
+        for step in cjkSequence {
+            let prevAgentIntent = model.isAgentComposeIntent
+            let preBitmapPt = prevAgentIntent
+                ? Self.measureRenderedCardTopOffsetPt(captureView: panel.zoomHostView, shadowGutter: LauncherPanel.shadowGutter)
+                : nil
+            model.launcherQuery = step
+            if step == "今天" {
+                sawCompose = sawCompose || model.isAgentComposeIntent
+            }
+            if step == "今" && prevAgentIntent {
+                hysteresisMaintained = hysteresisMaintained || model.isAgentComposeIntent
+            }
+            pumpAndSample(for: step.isEmpty ? 0.24 : 0.08, allowInputCheck: true)
+            if step.isEmpty,
+               let baseBm = baselineBitmapTopPt ?? preBitmapPt,
+               let curBm = Self.measureRenderedCardTopOffsetPt(captureView: panel.zoomHostView, shadowGutter: LauncherPanel.shadowGutter)
+            {
+                maxBitmapTopDriftPt = max(maxBitmapTopDriftPt, abs(curBm - baseBm))
             }
         }
 
@@ -1560,7 +1607,7 @@ enum HeadlessRunner {
             model.appendLauncherPastedChips(extraction.chips)
         }
         model.launcherQuery = "帮我提炼核心结论"
-        pumpAndSample(for: 0.36)
+        pumpAndSample(for: 0.36, allowInputCheck: false)
         let composeHeight = panel.frame.height
 
         // 2. Agent Compose -> 8-line multiline (grow)
@@ -1568,32 +1615,38 @@ enum HeadlessRunner {
             model.expandLauncherPastedChip(chip)
         }
         model.launcherQuery = (1...8).map { "Line \($0): top-pinned resize check" }.joined(separator: "\n")
-        pumpAndSample(for: 0.36)
+        pumpAndSample(for: 0.36, allowInputCheck: false)
         let expandedHeight = panel.frame.height
 
         // 3. Esc -> back to Idle (grow)
         model.handleEscape()
-        pumpAndSample(for: 0.36)
+        pumpAndSample(for: 0.36, allowInputCheck: true)
 
         // 4. Enter Clipboard (660x468, grow width & height)
         model.launcherQuery = "clip"
         model.handleReturn(commandModifier: false)
-        pumpAndSample(for: 0.36)
+        pumpAndSample(for: 0.36, allowInputCheck: false)
         let clipboardWidth = panel.frame.width
 
         // 5. Esc -> back to Launcher (shrink width & height)
         model.handleEscape()
-        pumpAndSample(for: 0.36)
+        pumpAndSample(for: 0.36, allowInputCheck: true)
 
         guard maxCardTopDrift <= 0.5,
+              maxInputTopDrift <= 0.5,
+              maxPresInputDrift <= 0.5,
               maxHostTear <= 0.5,
+              maxGeomCAAnims == 0,
+              maxBitmapTopDriftPt <= 1.5,
+              sawCompose,
+              hysteresisMaintained,
               composeHeight < expandedHeight,
               clipboardWidth >= 660.0 + LauncherPanel.shadowGutter * 2.0 - 1.0
         else {
             fputs(
                 String(
-                    format: "UIUX_MODE_RESIZE_FAIL: samples=%d cardTopDrift=%.2f hostTear=%.2f composeH=%.1f expandedH=%.1f clipW=%.1f\n",
-                    totalSamples, maxCardTopDrift, maxHostTear, composeHeight, expandedHeight, clipboardWidth
+                    format: "UIUX_MODE_RESIZE_FAIL: samples=%d cardTopDrift=%.2f inDrift=%.2f presDrift=%.2f geomAnims=%d bmDrift=%.2f compose=%d hyst=%d hostTear=%.2f composeH=%.1f expandedH=%.1f clipW=%.1f\n",
+                    totalSamples, maxCardTopDrift, maxInputTopDrift, maxPresInputDrift, maxGeomCAAnims, maxBitmapTopDriftPt, sawCompose ? 1 : 0, hysteresisMaintained ? 1 : 0, maxHostTear, composeHeight, expandedHeight, clipboardWidth
                 ),
                 stderr
             )
@@ -1602,11 +1655,66 @@ enum HeadlessRunner {
 
         print(
             String(
-                format: "UIUX_MODE_RESIZE_TOP_PIN_OK: samples=%d maxCardTopDrift=%.2f maxHostTear=%.2f",
-                totalSamples, maxCardTopDrift, maxHostTear
+                format: "UIUX_MODE_RESIZE_TOP_PIN_OK: samples=%d maxCardTopDrift=%.2f maxInputDrift=%.2f maxPresDrift=%.2f geomAnims=%d bmTopDrift=%.2f maxHostTear=%.2f",
+                totalSamples, maxCardTopDrift, maxInputTopDrift, maxPresInputDrift, maxGeomCAAnims, maxBitmapTopDriftPt, maxHostTear
             )
         )
         return true
+    }
+
+    private static func measureFocusableInputTopOffsetPt(panel: LauncherPanel, hostingView: NSView) -> CGFloat? {
+        guard let backing = findFocusableInputs(in: hostingView).first?.backingViewForLayerAudit else { return nil }
+        return panel.frame.height - backing.convert(backing.bounds, to: nil).maxY
+    }
+
+    private static func measureInputPresentationTopOffsetPt(panel: LauncherPanel, hostingView: NSView) -> CGFloat? {
+        guard let backing = findFocusableInputs(in: hostingView).first?.backingViewForLayerAudit,
+              let layer = backing.layer,
+              let target = layer.presentation(),
+              let rootLayer = panel.zoomHostView.layer,
+              let hostTarget = rootLayer.presentation()
+        else { return nil }
+        let rectInHost = hostTarget.convert(target.bounds, from: target)
+        return rectInHost.minY
+    }
+
+    private static func countGeometryCALayerAnimations(in layer: CALayer?) -> Int {
+        guard let layer else { return 0 }
+        var hits = 0
+        for key in layer.animationKeys() ?? [] {
+            let lower = key.lowercased()
+            if lower.contains("position") || lower.contains("bounds") || lower.contains("frame") || lower.contains("transform") {
+                hits += 1
+                continue
+            }
+            if let anim = layer.animation(forKey: key) as? CAPropertyAnimation,
+               let kp = anim.keyPath?.lowercased(),
+               kp.hasPrefix("position") || kp.hasPrefix("bounds") || kp.hasPrefix("transform")
+            {
+                hits += 1
+            }
+        }
+        for sub in layer.sublayers ?? [] {
+            hits += countGeometryCALayerAnimations(in: sub)
+        }
+        return hits
+    }
+
+    private static func measureRenderedCardTopOffsetPt(captureView: NSView, shadowGutter: CGFloat) -> CGFloat? {
+        let bounds = captureView.bounds
+        guard bounds.width > 10, bounds.height > 10,
+              let rep = captureView.bitmapImageRepForCachingDisplay(in: bounds)
+        else { return nil }
+        captureView.cacheDisplay(in: bounds, to: rep)
+        let scale = max(1.0, CGFloat(rep.pixelsHigh) / bounds.height)
+        let pxX = rep.pixelsWide / 2
+        let scanMaxY = min(rep.pixelsHigh - 1, Int(((shadowGutter + 80.0) * scale).rounded()))
+        for py in 0..<scanMaxY {
+            if let c = rep.colorAt(x: pxX, y: py)?.usingColorSpace(.sRGB), c.alphaComponent > 0.65 {
+                return CGFloat(py) / scale
+            }
+        }
+        return nil
     }
 
     private static func verifyScrollPerformanceGate() -> Bool {
