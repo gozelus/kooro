@@ -122,17 +122,17 @@ final class PrototypeFidelityGateTests: XCTestCase {
         let phasesBlock = omitProcessPhase
             ? """
               [
-                { name: "summon", startMs: 0, endMs: 400 },
-                { name: "input", startMs: 400, endMs: 1200 },
-                { name: "result", startMs: 1200, endMs: 2400 }
+                { name: "summon", startMs: 0, endMs: 1100 },
+                { name: "input", startMs: 1100, endMs: 4400 },
+                { name: "result", startMs: 4400, endMs: 10800 }
               ]
               """
             : """
               [
-                { name: "summon", startMs: 0, endMs: 400 },
-                { name: "input", startMs: 400, endMs: 1400 },
-                { name: "process", startMs: 1400, endMs: 2200 },
-                { name: "result", startMs: 2200, endMs: 3200 }
+                { name: "summon", startMs: 0, endMs: 1100 },
+                { name: "input", startMs: 1100, endMs: 4400 },
+                { name: "process", startMs: 4400, endMs: 6800 },
+                { name: "result", startMs: 6800, endMs: 10800 }
               ]
               """
         return """
@@ -179,8 +179,14 @@ final class PrototypeFidelityGateTests: XCTestCase {
           .k-settled-q { font-size: 13px; font-weight: 600; }
           .kooro-fast-card { border-radius: var(--capi-radius-inner); }
           #keystrokeProOverlay { opacity: \(keystrokeAlwaysOpaque ? "1" : "0"); }
+          #sceneCurtainBanner { opacity: 0; }
         </style></head>
         <body>
+          <div>
+            <button id="loopModeBtn" type="button">连播</button>
+            <button class="k-speed-btn" data-rate="0.5" type="button">0.5×</button>
+            <button class="k-speed-btn active" data-rate="1" type="button">1×</button>
+          </div>
           <div class="kooro-launcher" id="launcherEl">
             <div class="kooro-search-well">
               <div class="k-well-row1">
@@ -214,10 +220,13 @@ final class PrototypeFidelityGateTests: XCTestCase {
             <div class="kooro-stage-footer" id="footerEl" style="display:none;">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
           </div>
           <div id="keystrokeProOverlay"><span class="kp-keycap">⌘</span><span class="kp-keycap">⌘</span></div>
+          <div class="scene-curtain-banner" id="sceneCurtainBanner"><span id="scbTitle">下一幕</span></div>
           \(kbDeckBlock)
           <script>
             const launcherEl = document.getElementById("launcherEl");
             const overlay = document.getElementById("keystrokeProOverlay");
+            const curtainEl = document.getElementById("sceneCurtainBanner");
+            const scbTitleEl = document.getElementById("scbTitle");
             const queryEl = document.getElementById("queryEl");
             const placeholderEl = document.getElementById("placeholderEl");
             const clipboardPill = document.getElementById("clipboardPill");
@@ -240,23 +249,25 @@ final class PrototypeFidelityGateTests: XCTestCase {
               getSpec() {
                 const mkScenario = (id, idx) => ({
                   id,
-                  durationMs: 3200,
+                  durationMs: 10800,
                   expectsTypedQuery: idx < 3,
                   expectsProcessStage: !\(omitProcessPhase ? "true" : "false") && idx < 3,
                   expectsDeleteZeroFlash: idx === 3,
                   phases: \(phasesBlock),
                   keystrokes: idx % 2 === 0
                     ? [
-                        { tStart: 120, tPeak: 220, tEnd: 360, fadeOutMs: 220, keycaps: ["⌘", "⌘"] },
-                        { tStart: 1200, tPeak: 1280, tEnd: 1400, fadeOutMs: 220, keycaps: ["⌘", "↵"] }
+                        { tStart: 150, tPeak: 350, tEnd: 650, fadeOutMs: 280, keycaps: ["⌘", "⌘"] },
+                        { tStart: 3600, tPeak: 3820, tEnd: 4120, fadeOutMs: 260, keycaps: ["⌘", "↵"] }
                       ]
                     : [
-                        { tStart: 120, tPeak: 220, tEnd: 360, fadeOutMs: 220, keycaps: ["⌘", "⌘"] },
-                        { tStart: 950, tPeak: 1030, tEnd: 1120, fadeOutMs: 120, keycaps: ["⇥"] },
-                        { tStart: 1260, tPeak: 1320, tEnd: 1400, fadeOutMs: 220, keycaps: ["↵"] }
+                        { tStart: 150, tPeak: 350, tEnd: 650, fadeOutMs: 280, keycaps: ["⌘", "⌘"] },
+                        { tStart: 3000, tPeak: 3200, tEnd: 3480, fadeOutMs: 260, keycaps: ["⇥"] },
+                        { tStart: 3850, tPeak: 4050, tEnd: 4320, fadeOutMs: 260, keycaps: ["↵"] }
                       ]
                 });
                 return {
+                  transitionDwellMs: 1250,
+                  supportedRates: [0.5, 0.75, 1],
                   scenarios: [
                     mkScenario("s0", 0),
                     mkScenario("s1", 1),
@@ -266,29 +277,31 @@ final class PrototypeFidelityGateTests: XCTestCase {
                 };
               },
               seek(scIdx, t) {
-                launcherEl.style.opacity = "1";
+                curtainEl.style.opacity = "0";
+                const endFade = 10200;
+                launcherEl.style.opacity = t >= endFade ? Math.max(0, 1 - (t - endFade) / 500).toFixed(3) : "1";
                 launcherEl.style.transform = "translateX(-50%)";
                 const isZeroFlash = scIdx === 3;
-                const isIdle = t < 400 || (isZeroFlash && t >= 1400);
-                const isOneChar = !isZeroFlash && t >= 400 && t < 520;
-                const isZOneChar = isZeroFlash && t >= 400 && t < 520;
-                const isInput = t >= 400 && t < 1400;
-                const isProc = !isZeroFlash && t >= 1400 && t < 2200;
-                const isRes = !isZeroFlash && t >= 2200;
+                const isIdle = t < 1100 || (isZeroFlash && t >= 4400);
+                const isOneChar = !isZeroFlash && t >= 1100 && t < 1900;
+                const isZOneChar = isZeroFlash && t >= 1100 && t < 1900;
+                const isInput = t >= 1100 && t < 4400;
+                const isProc = !isZeroFlash && t >= 4400 && t < 6800;
+                const isRes = !isZeroFlash && t >= 6800;
                 if (includeTyped && isInput) {
                   if (isOneChar || isZOneChar) {
                     queryEl.textContent = "刚";
                   } else {
-                    const frac = Math.min(1, Math.max(0, (t - 520) / 780));
+                    const frac = Math.min(1, Math.max(0, (t - 1900) / 2100));
                     const count = Math.max(2, Math.round(frac * sampleText.length));
                     queryEl.textContent = sampleText.slice(0, count);
                   }
                 } else {
-                  queryEl.textContent = (!includeTyped && t >= 1400 && !isZeroFlash) ? sampleText : "";
+                  queryEl.textContent = (!includeTyped && t >= 4400 && !isZeroFlash) ? sampleText : "";
                 }
                 const qLen = queryEl.textContent.length;
                 const isCompose = isInput && qLen >= 2;
-                const isFast = scIdx === 1 && t >= 1030;
+                const isFast = scIdx === 1 && t >= 3200;
                 routeBgEl.classList.toggle("active", !isFast);
                 routeFastEl.classList.toggle("active", isFast);
                 placeholderEl.textContent = (isProc || isRes) ? "追问…" : "搜索…";
@@ -298,22 +311,28 @@ final class PrototypeFidelityGateTests: XCTestCase {
                 idleTrayEl.style.display = isIdle ? "block" : "none";
                 emptyMatchEl.style.display = (isInput && qLen === 1) ? "block" : "none";
                 processEl.style.display = isProc ? "block" : "none";
-                const isStream = isProc && t >= 1800;
+                const isStream = isProc && t >= 5400;
                 procSkel.style.display = isStream ? "none" : "block";
                 procStream.style.display = isStream ? "block" : "none";
                 if (isStream) {
-                  const sf = Math.min(1, Math.max(0, (t - 1800) / 380));
+                  const sf = Math.min(1, Math.max(0, (t - 5400) / 1300));
                   streamBodyEl.textContent = "流式生成本地记忆检索结果与实时响应内容".slice(0, Math.max(3, Math.round(sf * 20)));
                 }
                 fastStageEl.style.display = isRes ? "block" : "none";
                 footerEl.style.display = (isProc || isRes) ? "flex" : "none";
                 if (\(keystrokeAlwaysOpaque ? "true" : "false")) {
                   overlay.style.opacity = "1";
-                } else if ((t >= 120 && t <= 360) || (t >= 1200 && t <= 1400) || (scIdx % 2 === 1 && t >= 950 && t <= 1120)) {
+                } else if ((t >= 150 && t <= 650) || (scIdx % 2 === 0 && t >= 3600 && t <= 4120) || (scIdx % 2 === 1 && ((t >= 3000 && t <= 3480) || (t >= 3850 && t <= 4320)))) {
                   overlay.style.opacity = "1";
                 } else {
                   overlay.style.opacity = "0";
                 }
+              },
+              seekTransition(fromScIdx, progress01) {
+                launcherEl.style.opacity = "0";
+                overlay.style.opacity = "0";
+                curtainEl.style.opacity = "1";
+                scbTitleEl.textContent = "下一幕 · s" + ((fromScIdx + 1) % 4);
               }
             };
           </script>
@@ -376,6 +395,9 @@ enum PrototypeFidelityValidator {
         let kbDeckCount: Int
         let forbiddenStandinIcons: [String]
         let missingVectorControls: [String]
+        let hasSceneCurtainBanner: Bool
+        let speedButtonCount: Int
+        let hasLoopModeControl: Bool
     }
 
     private struct FlowSpec: Decodable {
@@ -396,6 +418,7 @@ enum PrototypeFidelityValidator {
         struct ScenarioSpec: Decodable {
             let id: String
             let durationMs: Double
+            let openDocAtMs: Double?
             let expectsTypedQuery: Bool?
             let expectsProcessStage: Bool?
             let expectsDeleteZeroFlash: Bool?
@@ -403,6 +426,8 @@ enum PrototypeFidelityValidator {
             let keystrokes: [KeystrokeSpec]
         }
 
+        let transitionDwellMs: Double?
+        let supportedRates: [Double]?
         let scenarios: [ScenarioSpec]
     }
 
@@ -412,6 +437,7 @@ enum PrototypeFidelityValidator {
         let intermediateHeightSamples: [Double]
         let overlapFrameCount: Int
         let sawOneCharEmptyMatch: Bool
+        let oneCharFrameCount: Int
         let sawOneCharWrongHeight: Bool
         let composeStartedFast: Bool
         let hadDualActiveRoute: Bool
@@ -431,6 +457,15 @@ enum PrototypeFidelityValidator {
         let hasSettledResultView: Bool
         let footerVisible: Bool
         let launcherHeight: Double
+        let launcherOpacity: Double
+        let sceneCurtainOpacity: Double
+        let bgWindowVisible: Bool
+    }
+
+    private struct TransitionProbeSnapshot: Decodable {
+        let curtainOpacity: Double
+        let curtainText: String
+        let launcherOpacity: Double
         let bgWindowVisible: Bool
     }
 
@@ -577,7 +612,10 @@ enum PrototypeFidelityValidator {
             stageFooterText: footer ? footer.textContent : "",
             kbDeckCount: document.querySelectorAll(".kb-deck").length,
             forbiddenStandinIcons: standins,
-            missingVectorControls: missingVectors
+            missingVectorControls: missingVectors,
+            hasSceneCurtainBanner: !!document.getElementById("sceneCurtainBanner"),
+            speedButtonCount: document.querySelectorAll(".k-speed-btn").length,
+            hasLoopModeControl: !!document.getElementById("loopModeBtn")
           });
         })()
         """)
@@ -666,6 +704,15 @@ enum PrototypeFidelityValidator {
         if dom.kbDeckCount > 0 {
             failures.append("[\(contextName)] Forbidden permanent bottom fake keyboard strip '.kb-deck' found; must use floating Keystroke-Pro overlay")
         }
+        if !dom.hasSceneCurtainBanner {
+            failures.append("[\(contextName)] G-16.J Missing inter-scene transition curtain '#sceneCurtainBanner' for graceful 转幕")
+        }
+        if dom.speedButtonCount < 2 {
+            failures.append("[\(contextName)] G-16.J Missing playback speed controls '.k-speed-btn' (need >= 2 rates e.g. 0.5x/0.75x/1x)")
+        }
+        if !dom.hasLoopModeControl {
+            failures.append("[\(contextName)] G-16.J Missing continuous vs single-scene loop toggle '#loopModeBtn'")
+        }
         if !dom.hasEngineModelSeparator && dom.hasAgentRow2 {
             failures.append("[\(contextName)] G-16.F Row 2 engine pill must show 'Engine · Model' format (e.g. 'Antigravity · Gemini 4 Neon'), got missing ' · '")
         }
@@ -686,6 +733,38 @@ enum PrototypeFidelityValidator {
             failures.append("[\(contextName)] Expected >= 4 interactive flow scenarios, got \(spec.scenarios.count)")
         }
 
+        // G-16.J: Inter-scene 转幕 breathing dwell & curtain banner contract
+        if (spec.transitionDwellMs ?? 0) < 1000 {
+            failures.append("[\(contextName)] G-16.J spec.transitionDwellMs must be >= 1000ms for readable 转幕 transitions (got \(spec.transitionDwellMs ?? 0)ms)")
+        }
+        let hasSeekTransition = try await evalBool(webView: webView, script: "typeof window.__KOORO_FLOW__.seekTransition === 'function'")
+        if !hasSeekTransition {
+            failures.append("[\(contextName)] G-16.J Missing window.__KOORO_FLOW__.seekTransition(fromScIdx, progress01) inter-scene transition bridge")
+        } else {
+            let trJSON = try await evalString(webView: webView, script: """
+            (() => {
+              window.__KOORO_FLOW__.seekTransition(0, 0.5);
+              const curtain = document.getElementById("sceneCurtainBanner");
+              const launcher = document.querySelector(".kooro-launcher");
+              const bgWin = document.querySelector(".bg-window");
+              const bgVis = !!(bgWin && getComputedStyle(bgWin).display !== "none" && Number(getComputedStyle(bgWin).opacity) > 0.1);
+              return JSON.stringify({
+                curtainOpacity: curtain ? Number(getComputedStyle(curtain).opacity) : -1,
+                curtainText: curtain ? (curtain.textContent || "").trim() : "",
+                launcherOpacity: launcher ? Number(getComputedStyle(launcher).opacity) : 0,
+                bgWindowVisible: bgVis
+              });
+            })()
+            """)
+            let tr = try JSONDecoder().decode(TransitionProbeSnapshot.self, from: Data(trJSON.utf8))
+            if tr.curtainOpacity < 0.75 || tr.curtainText.isEmpty {
+                failures.append("[\(contextName)] G-16.J seekTransition(0, 0.5) must visibly render '#sceneCurtainBanner' chapter card (opacity=\(tr.curtainOpacity), text='\(tr.curtainText)')")
+            }
+            if tr.launcherOpacity > 0.05 || tr.bgWindowVisible {
+                failures.append("[\(contextName)] G-16.J During 转幕 curtain, prior launcher/windows must be dismissed cleanly (launcherOpacity=\(tr.launcherOpacity), bgWindowVisible=\(tr.bgWindowVisible))")
+            }
+        }
+
         if dom.hasIdleTray && !dom.hasEmptyMatch {
             failures.append("[\(contextName)] G-16.G Missing 1-char emptyAppMatchView container '.k-empty-match' ('未找到匹配应用') matching RootLauncherView")
         }
@@ -702,6 +781,19 @@ enum PrototypeFidelityValidator {
         var sawDeleteZeroFlashOverall = false
 
         for (scIdx, sc) in spec.scenarios.enumerated() {
+            if sc.durationMs < 9500 {
+                failures.append("[\(contextName)] G-16.J Scenario[\(scIdx)] '\(sc.id)' durationMs \(sc.durationMs)ms is too rushed; must be >= 9500ms")
+            }
+            if let resPhase = sc.phases.first(where: { $0.name == "result" }), (resPhase.endMs - resPhase.startMs) < 3400 {
+                failures.append("[\(contextName)] G-16.J Scenario[\(scIdx)] '\(sc.id)' result hold \(resPhase.endMs - resPhase.startMs)ms is too brief; must be >= 3400ms")
+            }
+            if let openDocAtMs = sc.openDocAtMs, (sc.durationMs - openDocAtMs) < 2800 {
+                failures.append("[\(contextName)] G-16.J Scenario[\(scIdx)] '\(sc.id)' opened doc dwell \(sc.durationMs - openDocAtMs)ms is too brief; must be >= 2800ms")
+            }
+            for (kIdx, ev) in sc.keystrokes.enumerated() where (ev.tEnd - ev.tStart + ev.fadeOutMs) < 700 {
+                failures.append("[\(contextName)] G-16.J Scenario[\(scIdx)] keystroke[\(kIdx)] hold+fade \((ev.tEnd - ev.tStart + ev.fadeOutMs))ms is too fleeting; must be >= 700ms")
+            }
+
             let phaseNames = sc.phases.map(\.name)
             for req in requiredPhases where !phaseNames.contains(req) {
                 failures.append("[\(contextName)] Scenario[\(scIdx)] '\(sc.id)' missing lifecycle phase '\(req)' (has \(phaseNames))")
@@ -734,6 +826,7 @@ enum PrototypeFidelityValidator {
               const interHeights = [];
               let overlapFrames = 0;
               let sawOneCharEmpty = false;
+              let oneCharFrames = 0;
               let sawOneCharBadH = false;
               let firstComposeChecked = false;
               let composeStartedFast = false;
@@ -771,7 +864,7 @@ enum PrototypeFidelityValidator {
                 if (!launcher) continue;
                 const st = getComputedStyle(launcher);
                 const alpha = Number(st.opacity);
-                if (alpha > 0.05) {
+                if (alpha > 0.11) {
                   const tr = st.transform;
                   if (tr && tr !== "none") {
                     const m = tr.match(/matrix\\(([^)]+)\\)/);
@@ -802,6 +895,7 @@ enum PrototypeFidelityValidator {
                   if (qTxt.length === 1 && emptyEl) {
                     if (emptyVis && h >= 364 && h <= 372 && (emptyEl.textContent || "").includes("未找到匹配应用")) {
                       sawOneCharEmpty = true;
+                      oneCharFrames++;
                     } else {
                       sawOneCharBadH = true;
                     }
@@ -849,6 +943,7 @@ enum PrototypeFidelityValidator {
                 intermediateHeightSamples: interHeights,
                 overlapFrameCount: overlapFrames,
                 sawOneCharEmptyMatch: sawOneCharEmpty,
+                oneCharFrameCount: oneCharFrames,
                 sawOneCharWrongHeight: sawOneCharBadH,
                 composeStartedFast,
                 hadDualActiveRoute,
@@ -878,6 +973,9 @@ enum PrototypeFidelityValidator {
             }
             if sweep.sawOneCharEmptyMatch {
                 sawOneCharEmptyMatchOverall = true
+                if sweep.oneCharFrameCount < 30 {
+                    failures.append("[\(contextName)] G-16.J Scenario[\(scIdx)] '\(sc.id)' 1-char 未找到匹配应用 dwell lasted \(sweep.oneCharFrameCount) frames (< 30 frames / 500ms); too fast to read")
+                }
             }
             if sweep.composeStartedFast {
                 failures.append("[\(contextName)] G-16.H Scenario[\(scIdx)] '\(sc.id)' compose must default to '后台' active first, never '快答'")
@@ -967,10 +1065,21 @@ enum PrototypeFidelityValidator {
                 }
             }
 
-            // Idle before any keystroke must have Keystroke-Pro opacity == 0
+            // Idle before any keystroke must have Keystroke-Pro opacity == 0 and transition banner hidden
             let t0 = try await seekAndProbe(webView: webView, scIdx: scIdx, timeMs: 0)
             if t0.overlayOpacity > 0.02 {
                 failures.append("[\(contextName)] Scenario[\(scIdx)] t=0 Keystroke-Pro overlay must start hidden (opacity == 0, got \(t0.overlayOpacity))")
+            }
+            if t0.sceneCurtainOpacity > 0.02 {
+                failures.append("[\(contextName)] G-16.J Scenario[\(scIdx)] t=0 scene curtain banner must stay hidden during scenario playback (got \(t0.sceneCurtainOpacity))")
+            }
+
+            // G-16.J: End-of-scene graceful dissolve (zero hard-cut at sc.durationMs before 转幕)
+            if dom.hasIdleTray {
+                let endProbe = try await seekAndProbe(webView: webView, scIdx: scIdx, timeMs: sc.durationMs)
+                if endProbe.launcherOpacity > 0.10 || endProbe.bgWindowVisible {
+                    failures.append("[\(contextName)] G-16.J Scenario[\(scIdx)] '\(sc.id)' must softly dissolve launcher/windows before 转幕 by t=\(sc.durationMs)ms (launcherOpacity=\(endProbe.launcherOpacity), bgVisible=\(endProbe.bgWindowVisible))")
+                }
             }
 
             for (kIdx, ev) in sc.keystrokes.enumerated() {
@@ -1020,6 +1129,7 @@ enum PrototypeFidelityValidator {
           const q = document.querySelector(".kooro-search-input");
           const ph = document.querySelector(".k-placeholder");
           const ov = document.getElementById("keystrokeProOverlay");
+          const curtain = document.getElementById("sceneCurtainBanner");
           const proc = document.querySelector(".kooro-process-active");
           const res = document.querySelector(".kooro-fast-card");
           const footer = document.querySelector(".kooro-stage-footer");
@@ -1043,6 +1153,8 @@ enum PrototypeFidelityValidator {
             hasSettledResultView: isVis(res),
             footerVisible: isVis(footer),
             launcherHeight: launcher ? launcher.offsetHeight : 0,
+            launcherOpacity: launcher ? Number(getComputedStyle(launcher).opacity) : 0,
+            sceneCurtainOpacity: curtain ? Number(getComputedStyle(curtain).opacity) : 0,
             bgWindowVisible: isVis(bgWin)
           });
         })()
