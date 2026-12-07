@@ -429,13 +429,47 @@ struct LauncherRunningStageView: View {
 
 // MARK: - Stage 3: Conversational Inline Fast Answer View (Zero Box-in-Box, Direct-on-Glass)
 
+private struct FastThreadIntrinsicHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > 0 {
+            value = next
+        }
+    }
+}
+
 private struct FastStageMascotAvatarView: View {
     let mascot: MascotController
     let surface: LauncherSurfacePalette
+    let isActiveLoading: Bool
+    let reduceMotion: Bool
+    let isSnapshotMode: Bool
     @Environment(\.capiZoom) private var z
 
     var body: some View {
         ZStack {
+            if isActiveLoading {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || isSnapshotMode)) { context in
+                    let staticMode = reduceMotion || isSnapshotMode
+                    let t = staticMode ? 0.0 : context.date.timeIntervalSinceReferenceDate
+                    let pulse = staticMode ? 0.35 : (0.5 + 0.5 * sin(t * 3.8))
+                    Circle()
+                        .fill(surface.accentSky.opacity(staticMode ? 0.22 : (0.14 + 0.22 * pulse)))
+                        .frame(width: 34.z(z), height: 34.z(z))
+                        .scaleEffect(staticMode ? 1.0 : (0.94 + 0.12 * pulse))
+                        .overlay {
+                            Circle()
+                                .strokeBorder(
+                                    surface.accentSky.opacity(staticMode ? 0.30 : (0.20 + 0.28 * pulse)),
+                                    lineWidth: 1.z(z)
+                                )
+                        }
+                }
+                .allowsHitTesting(false)
+            }
+
             TitaniumMascotView(
                 size: 36,
                 radius: 12.8,
@@ -454,29 +488,97 @@ private struct FastStageMascotAvatarView: View {
     }
 }
 
+/// Grok-Bot-inspired 4-node neural wave pill with subtle specular sweep shown exclusively
+/// during the brief pre-token reasoning beat before Markdown prose streams onto the glass.
+private struct FastGrokLoadingPulseView: View {
+    let surface: LauncherSurfacePalette
+    let increaseContrast: Bool
+    let isAnimating: Bool
+    @Environment(\.capiZoom) private var z
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isAnimating)) { context in
+            let t = isAnimating ? context.date.timeIntervalSinceReferenceDate : 0.0
+            let sweepCycle = t.truncatingRemainder(dividingBy: 1.45) / 1.45
+
+            HStack(spacing: 5.z(z)) {
+                ForEach(0..<4, id: \.self) { idx in
+                    let raw = isAnimating ? sin(t * 4.8 - Double(idx) * 0.85) : 0.0
+                    let energy = 0.5 + 0.5 * raw
+                    Circle()
+                        .fill(
+                            idx == 3
+                                ? surface.accentSky.opacity(isAnimating ? (0.45 + 0.55 * energy) : 0.78)
+                                : surface.ink.opacity(isAnimating ? (0.28 + 0.72 * energy) : 0.60)
+                        )
+                        .frame(width: 4.5.z(z), height: 4.5.z(z))
+                        .scaleEffect(isAnimating ? (0.82 + 0.34 * energy) : 1.0)
+                        .offset(y: isAnimating ? CGFloat(-1.4 * raw).z(z) : 0)
+                }
+            }
+            .padding(.horizontal, 11.z(z))
+            .frame(height: 24.z(z))
+            .background {
+                ZStack {
+                    Capsule(style: .continuous)
+                        .fill(surface.pillBg)
+                    if isAnimating {
+                        LinearGradient(
+                            colors: [
+                                .clear,
+                                Color.white.opacity(surface.isDark ? 0.14 : 0.38),
+                                .clear
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: 30.z(z))
+                        .offset(x: CGFloat(sweepCycle * 88.0 - 44.0).z(z))
+                    }
+                }
+                .clipShape(Capsule(style: .continuous))
+            }
+            .overlay {
+                if increaseContrast {
+                    Capsule(style: .continuous)
+                        .strokeBorder(surface.pillBorderHC, lineWidth: 1)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityLabel("正在生成回答")
+    }
+}
+
 private struct FastStreamCaretView: View {
     let color: Color
     let isAnimating: Bool
     @Environment(\.capiZoom) private var z
 
     var body: some View {
-        let caret = Capsule(style: .continuous)
-            .fill(color)
-            .frame(width: 2.5.z(z), height: 15.z(z))
-
-        Group {
-            if isAnimating {
-                caret
-                    .phaseAnimator([false, true]) { content, bright in
-                        content.opacity(bright ? 0.96 : 0.28)
-                    } animation: { _ in
-                        CapiMotion.standard(reduceMotion: false, isSnapshot: false)
-                    }
-            } else {
-                caret.opacity(0.92)
-            }
+        let caret = ZStack {
+            Capsule(style: .continuous)
+                .fill(color.opacity(0.30))
+                .frame(width: 7.z(z), height: 16.z(z))
+                .blur(radius: 2.5.z(z))
+            Capsule(style: .continuous)
+                .fill(color)
+                .frame(width: 3.z(z), height: 14.z(z))
         }
-        .accessibilityHidden(true)
+
+        if isAnimating {
+            caret
+                .phaseAnimator([false, true]) { content, bright in
+                    content.opacity(bright ? 0.98 : 0.34)
+                } animation: { _ in
+                    CapiMotion.standard(reduceMotion: false, isSnapshot: false)
+                }
+                .accessibilityHidden(true)
+        } else {
+            caret
+                .opacity(0.92)
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -484,6 +586,7 @@ struct LauncherFastStageView: View {
     @Bindable var model: CapiAppModel
     let surface: LauncherSurfacePalette
 
+    @State private var measuredThreadHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
@@ -502,7 +605,7 @@ struct LauncherFastStageView: View {
     }
 
     private var scrollBottomAnchorKey: Int {
-        model.fastConversationHistory.count * 100_000
+        model.fastTurnGeneration * 100_000
             + model.assistantAnswerMarkdown.count
             + (isAnswering ? 1 : 0)
             + model.assistantSourceCitations.count * 17
@@ -514,7 +617,7 @@ struct LauncherFastStageView: View {
             increaseContrast: increaseContrast,
             reduceTransparency: reduceTransparency
         )
-        let shouldHugCompact = model.fastConversationHistory.isEmpty && model.assistantAnswerMarkdown.count < 240
+        let maxThreadHeight = 260.z(z)
 
         Group {
             if model.isSnapshotMode {
@@ -524,7 +627,7 @@ struct LauncherFastStageView: View {
                         increaseContrast: increaseContrast
                     )
                 }
-                .frame(maxHeight: 248.z(z))
+                .frame(maxHeight: maxThreadHeight)
             } else {
                 ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: false) {
@@ -535,17 +638,35 @@ struct LauncherFastStageView: View {
                     }
                     .defaultScrollAnchor(.bottom)
                     .scrollBounceBehavior(.basedOnSize)
-                    .fixedSize(horizontal: false, vertical: shouldHugCompact)
-                    .frame(maxHeight: 248.z(z))
+                    .frame(
+                        height: measuredThreadHeight > 1
+                            ? min(measuredThreadHeight, maxThreadHeight)
+                            : nil
+                    )
+                    .frame(maxHeight: maxThreadHeight)
                     .onChange(of: scrollBottomAnchorKey) { _, _ in
-                        proxy.scrollTo("fast-thread-bottom", anchor: .bottom)
+                        withAnimation(CapiMotion.glide(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode)) {
+                            proxy.scrollTo("fast-thread-bottom", anchor: .bottom)
+                        }
                     }
                 }
             }
         }
+        .onPreferenceChange(FastThreadIntrinsicHeightKey.self) { nextHeight in
+            if abs(measuredThreadHeight - nextHeight) > 0.5 {
+                measuredThreadHeight = nextHeight
+            }
+        }
+        .onDisappear {
+            measuredThreadHeight = 0
+        }
         .padding(.horizontal, 14.z(z))
         .padding(.top, 4.z(z))
         .padding(.bottom, 8.z(z))
+        .animation(
+            CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+            value: model.fastTurnGeneration
+        )
     }
 
     private func conversationThread(
@@ -582,6 +703,11 @@ struct LauncherFastStageView: View {
                 .id("fast-thread-bottom")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(key: FastThreadIntrinsicHeightKey.self, value: proxy.size.height)
+            }
+        }
     }
 
     private func fastTurnBlock(
@@ -596,7 +722,8 @@ struct LauncherFastStageView: View {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedMarkdown = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasError = !(errorText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let isPreTokenBeat = isLiveTurn && (isAnswering || model.isStreamingInlineAnswer) && trimmedMarkdown.isEmpty && !hasError
+        let isLiveLoading = isLiveTurn && (isAnswering || model.isStreamingInlineAnswer)
+        let isPreTokenBeat = isLiveLoading && trimmedMarkdown.isEmpty && !hasError
 
         return VStack(alignment: .leading, spacing: 10.z(z)) {
             if !trimmedQuery.isEmpty {
@@ -618,12 +745,25 @@ struct LauncherFastStageView: View {
                                     .allowsHitTesting(false)
                             }
                         }
+                        .transition(
+                            CapiMotion.popTransition(
+                                reduceMotion: reduceMotion,
+                                scale: 0.96,
+                                anchor: .bottomTrailing
+                            )
+                        )
                 }
             }
 
             HStack(alignment: .top, spacing: 10.z(z)) {
                 if isLiveTurn {
-                    FastStageMascotAvatarView(mascot: model.mascot, surface: resolvedSurface)
+                    FastStageMascotAvatarView(
+                        mascot: model.mascot,
+                        surface: resolvedSurface,
+                        isActiveLoading: isLiveLoading,
+                        reduceMotion: reduceMotion,
+                        isSnapshotMode: model.isSnapshotMode
+                    )
                 } else {
                     Image(systemName: "sparkle")
                         .font(.system(size: 11.z(z), weight: .medium))
@@ -646,11 +786,19 @@ struct LauncherFastStageView: View {
                         }
                         .padding(.vertical, 2.z(z))
                     } else if isPreTokenBeat {
-                        FastStreamCaretView(
-                            color: resolvedSurface.accentSky,
+                        FastGrokLoadingPulseView(
+                            surface: resolvedSurface,
+                            increaseContrast: increaseContrast,
                             isAnimating: !reduceMotion && !model.isSnapshotMode
                         )
-                        .padding(.top, 5.z(z))
+                        .padding(.top, 3.z(z))
+                        .transition(
+                            CapiMotion.popTransition(
+                                reduceMotion: reduceMotion,
+                                scale: 0.94,
+                                anchor: .leading
+                            )
+                        )
                     } else {
                         LauncherMarkdownTextView(
                             source: markdown,
@@ -677,7 +825,7 @@ struct LauncherFastStageView: View {
                             resolvedSurface: resolvedSurface,
                             increaseContrast: increaseContrast
                         )
-                        .transition(.opacity)
+                        .transition(CapiMotion.revealTransition(reduceMotion: reduceMotion, edge: .bottom))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -686,6 +834,10 @@ struct LauncherFastStageView: View {
         .animation(
             CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
             value: citations.map(\.id)
+        )
+        .animation(
+            CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+            value: isPreTokenBeat
         )
     }
 

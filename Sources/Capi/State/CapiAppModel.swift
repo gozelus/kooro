@@ -317,6 +317,7 @@ final class CapiAppModel {
     }
     var launcherAgentRoute: LauncherAgentRoute = .fastAnswer
     var fastConversationHistory: [FastConversationTurn] = []
+    var fastTurnGeneration: Int = 0
     var dismissedLauncherTrayEntryIDs: Set<UUID> = []
     var workerSteeringNotes: [UUID: [LauncherSteeringNote]] = [:]
     var cancelledWorkersInStage: [UUID: CockpitActiveWorker] = [:]
@@ -836,6 +837,7 @@ final class CapiAppModel {
             self.launcherStageMode = .idle
             self.launcherAgentRoute = .fastAnswer
             self.fastConversationHistory = []
+            self.fastTurnGeneration = 0
             self.wasAgentIntent = false
             self.measuredLauncherStageHeight = nil
             self.launcherPastedChips = []
@@ -976,7 +978,10 @@ final class CapiAppModel {
 
             case .fast:
                 let historyExtra = CGFloat(min(fastConversationHistory.count, 2)) * 78.0
-                if assistantInlineMode == .answering && fastConversationHistory.isEmpty {
+                if assistantInlineMode == .answering
+                    && assistantAnswerMarkdown.isEmpty
+                    && fastConversationHistory.isEmpty
+                {
                     return min(maxLauncherH, outerVerticalPadding + searchWellHeight + fastFooterExtra + 96.0)
                 }
                 let lineCount = max(2, min(8, assistantAnswerMarkdown.components(separatedBy: .newlines).count + 1))
@@ -1925,6 +1930,7 @@ final class CapiAppModel {
         let prompt = rawPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
         fastConversationHistory = []
+        fastTurnGeneration = 0
         launcherStageMode = .idle
         selectedLauncherIndex = 0
         mascot.impulse(squash: 0.86, nodPitch: 0.34, happyMs: 850)
@@ -2078,7 +2084,8 @@ final class CapiAppModel {
         let isMeetingLookup = (explicitQuery == nil) && isMeetingCommandQuery && extractedMeetingCommandTitle == nil
         let effectiveQuery = isMeetingLookup ? "" : ((explicitQuery == nil ? extractedMeetingCommandTitle : nil) ?? rawClean)
 
-        if launcherStageMode == .fast {
+        let wasAlreadyInFastStage = (launcherStageMode == .fast)
+        if wasAlreadyInFastStage {
             let priorAnswer = assistantAnswerMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
             if !lastFastQuery.isEmpty && !priorAnswer.isEmpty {
                 fastConversationHistory.append(
@@ -2095,13 +2102,17 @@ final class CapiAppModel {
             }
         } else {
             fastConversationHistory = []
+            fastTurnGeneration = 0
         }
 
         if !effectiveQuery.isEmpty {
             lastFastQuery = effectiveQuery
         }
 
-        measuredLauncherStageHeight = nil
+        fastTurnGeneration &+= 1
+        if !wasAlreadyInFastStage {
+            measuredLauncherStageHeight = nil
+        }
         assistantInlineMode = .answering
         isStreamingInlineAnswer = false
         assistantAnswerMarkdown = ""
@@ -2110,6 +2121,9 @@ final class CapiAppModel {
         launcherStageMode = .fast
         if explicitQuery != nil || !launcherQuery.isEmpty || !launcherPastedChips.isEmpty {
             clearLauncherComposer()
+        }
+        if !isSnapshotMode {
+            mascot.impulse(squash: 0.94, nodPitch: -0.14, wideMs: 260)
         }
         syncMascotContext()
         notifyDesiredPanelHeight()
@@ -2830,6 +2844,7 @@ final class CapiAppModel {
         launcherComposerHeight = 22
         wasAgentIntent = false
         fastConversationHistory = []
+        fastTurnGeneration = 0
         launcherQuery = ""
         launcherAgentRoute = .fastAnswer
         launcherStageMode = .idle

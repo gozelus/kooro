@@ -1325,4 +1325,77 @@ final class UIUXPhilosophyGateTests: XCTestCase {
 
         return failures
     }
+
+    // MARK: - Gate G-21: Grok Bot Agent Loading & Apple macOS 26 Liquid Glass Morphing
+
+    func testGrokAgentLoadingAndAppleLiquidGlassMorphGate() throws {
+        let theme = try readSource("Sources/Capi/Theme/LauncherSurfaceTheme.swift")
+        let mascotController = try readSource("Sources/Capi/Views/Mascot/MascotController.swift")
+        let detailStage = try readSource("Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift")
+        let appModel = try readSource("Sources/Capi/State/CapiAppModel.swift")
+
+        let failures = Self.validateGrokLoadingAndLiquidGlassMorph(
+            themeSource: theme,
+            mascotControllerSource: mascotController,
+            detailStageSource: detailStage,
+            appModelSource: appModel
+        )
+        XCTAssertTrue(failures.isEmpty, "Gate G-21 failed:\n\(failures.joined(separator: "\n"))")
+    }
+
+    static func validateGrokLoadingAndLiquidGlassMorph(
+        themeSource: String,
+        mascotControllerSource: String,
+        detailStageSource: String,
+        appModelSource: String
+    ) -> [String] {
+        var failures: [String] = []
+
+        let themeClean = stripSwiftCommentsPreservingLines(themeSource)
+        for req in ["GlassEffectContainer(", ".glassEffectID(", ".glassEffectTransition("] {
+            if !themeClean.contains(req) {
+                failures.append("Gate G-21: LauncherSurfaceTheme must use native macOS 26 Liquid Glass morph API '\(req)'")
+            }
+        }
+
+        let mascotClean = stripSwiftCommentsPreservingLines(mascotControllerSource)
+        if let activeRange = mascotClean.range(of: "let hasActiveTimeline"),
+           let checkRange = mascotClean.range(of: "if !hasActiveTimeline", range: activeRange.upperBound..<mascotClean.endIndex)
+        {
+            let slice = String(mascotClean[activeRange.lowerBound..<checkRange.lowerBound])
+            if !slice.contains("behaviorContext.stage == .fastLoading") {
+                failures.append("Gate G-21: MascotController hasActiveTimeline must keep .fastLoading stage animating continuously until answer settles")
+            }
+        } else {
+            failures.append("Gate G-21: Unable to locate hasActiveTimeline in MascotController.swift")
+        }
+
+        let detailClean = stripSwiftCommentsPreservingLines(detailStageSource)
+        if !detailClean.contains("struct FastGrokLoadingPulseView") {
+            failures.append("Gate G-21: LauncherStageDetailViews must define FastGrokLoadingPulseView (4-node Grok wave pill)")
+        }
+        if !detailClean.contains("FastThreadIntrinsicHeightKey") || detailClean.contains("let shouldHugCompact = model.fastConversationHistory.isEmpty") {
+            failures.append("Gate G-21: LauncherFastStageView must measure intrinsic thread height dynamically across multi-turn follow-ups via FastThreadIntrinsicHeightKey")
+        }
+        if let preRange = detailClean.range(of: "isPreTokenBeat {"),
+           let elseRange = detailClean.range(of: "} else {", range: preRange.upperBound..<detailClean.endIndex)
+        {
+            let preBody = String(detailClean[preRange.upperBound..<elseRange.lowerBound])
+            if !preBody.contains("FastGrokLoadingPulseView(") || preBody.contains("FastStreamCaretView(") {
+                failures.append("Gate G-21: isPreTokenBeat must render FastGrokLoadingPulseView instead of a bare vertical stick caret")
+            }
+        } else {
+            failures.append("Gate G-21: Unable to locate isPreTokenBeat branch in LauncherStageDetailViews.swift")
+        }
+
+        let modelClean = stripSwiftCommentsPreservingLines(appModelSource)
+        if !modelClean.contains("var fastTurnGeneration") {
+            failures.append("Gate G-21: CapiAppModel must expose fastTurnGeneration for CapiMotion Liquid Glass turn transitions")
+        }
+        if !modelClean.contains("!wasAlreadyInFastStage") {
+            failures.append("Gate G-21: CapiAppModel.answerInlineInLauncher must preserve measuredLauncherStageHeight across continuous follow-up turns")
+        }
+
+        return failures
+    }
 }

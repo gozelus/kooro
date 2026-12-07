@@ -86,9 +86,7 @@ final class PrototypeFidelityGateTests: XCTestCase {
                 "Gate G-16 prototype fidelity failed for \(fileURL.lastPathComponent):\n\(failures.joined(separator: "\n"))"
             )
         }
-        if FileManager.default.fileExists(atPath: privateDir.appendingPathComponent("kooro-notch-island-agent-flows.html").path) {
-            XCTAssertGreaterThanOrEqual(checkedCount, 1)
-        }
+        XCTAssertGreaterThanOrEqual(checkedCount, 1)
     }
 
     // MARK: - Helpers
@@ -154,8 +152,8 @@ final class PrototypeFidelityGateTests: XCTestCase {
           .kooro-launcher {
             width: var(--capi-launcher-width);
             border-radius: var(--capi-radius-shell);
-            background: rgba(19, 22, 25, 0.90);
-            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(16, 20, 28, 0.58);
+            border: 1px solid rgba(255, 255, 255, 0.24);
             color: var(--capi-ink);
             padding: 8px 0;
             position: absolute;
@@ -178,13 +176,17 @@ final class PrototypeFidelityGateTests: XCTestCase {
           .k-empty-match { height: 300px; display: none; }
           .k-user-bubble { border-radius: var(--capi-radius-inner); background: rgba(255,255,255,0.14); font-size: 13.5px; }
           .k-agent-turn { display: flex; gap: 10px; }
-          .k-agent-answer { font-size: 13.5px; background: transparent; border: 0; }
+          .k-agent-answer { font-size: 13.5px; background: transparent; border: 0; min-height: 24px; }
+          .k-grok-loader { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px; background: rgba(255,255,255,0.09); }
+          .k-grok-node { width: 4.5px; height: 4.5px; border-radius: 999px; background: var(--capi-ink); display: inline-block; }
+          .k-stream-caret { display: inline-block; width: 3px; height: 14px; background: #0A84FF; }
           .kooro-agent-thread { max-height: 248px; overflow-y: auto; }
           .k-followup-composer { display: flex; flex-direction: column; }
           #keystrokeProOverlay { opacity: \(keystrokeAlwaysOpaque ? "1" : "0"); }
           #sceneCurtainBanner { opacity: 0; }
         </style></head>
         <body>
+          <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs><filter id="kooroLiquidGlassLens"><feTurbulence type="fractalNoise" baseFrequency="0.01" numOctaves="1"/><feDisplacementMap in="SourceGraphic" scale="10"/></filter></defs></svg>
           <div>
             <button id="loopModeBtn" type="button">连播</button>
             <button class="k-speed-btn" data-rate="0.5" type="button">0.5×</button>
@@ -218,7 +220,7 @@ final class PrototypeFidelityGateTests: XCTestCase {
                   <div><div class="k-user-bubble" id="t1UserEl">刚才看的云服务报价是多少</div></div>
                   <div class="k-agent-turn">
                     <div class="kooro-mascot-wrap"><canvas class="kooro-mascot-canvas" id="fastCanvas1" width="72" height="72"></canvas></div>
-                    <div><div class="k-agent-answer" id="t1AnsEl"><span id="t1AnsText"></span><span class="k-stream-caret" id="t1Caret"></span></div></div>
+                    <div><div class="k-agent-answer" id="t1AnsEl"><span class="k-grok-loader" id="t1Loader"><span class="k-grok-node"></span><span class="k-grok-node"></span><span class="k-grok-node"></span><span class="k-grok-node"></span></span><span id="t1AnsText"></span><span class="k-stream-caret" id="t1Caret"></span></div></div>
                   </div>
                 </div>
                 <div class="k-turn" id="turn2El" style="display:none;">
@@ -255,6 +257,7 @@ final class PrototypeFidelityGateTests: XCTestCase {
             const idleTrayEl = document.getElementById("idleTrayEl");
             const emptyMatchEl = document.getElementById("emptyMatchEl");
             const fastStageEl = document.getElementById("fastStageEl");
+            const t1Loader = document.getElementById("t1Loader");
             const t1AnsText = document.getElementById("t1AnsText");
             const t1Caret = document.getElementById("t1Caret");
             const turn2El = document.getElementById("turn2El");
@@ -317,20 +320,35 @@ final class PrototypeFidelityGateTests: XCTestCase {
                   fastStageEl.style.display = "flex";
                   queryEl.textContent = "";
                   if (t < 4900) {
+                    t1Loader.style.display = "inline-flex";
+                    t1Loader.querySelectorAll(".k-grok-node").forEach((nd, idx) => {
+                      nd.style.opacity = (0.30 + 0.68 * (0.5 + 0.5 * Math.sin(t * 0.012 - idx * 0.85))).toFixed(3);
+                    });
                     t1AnsText.textContent = "";
-                    t1Caret.style.display = "block";
+                    t1Caret.style.display = "none";
                   } else if (isProc) {
+                    t1Loader.style.display = "none";
                     const sf = Math.min(1, Math.max(0, (t - 4900) / 1800));
                     t1AnsText.textContent = "高出 ¥3.5 万/年：刚才浏览的企业版报价高于昨日上限。".slice(0, Math.max(3, Math.round(sf * 28)));
                     t1Caret.style.display = "inline-block";
                   } else {
+                    t1Loader.style.display = "none";
                     t1AnsText.textContent = "高出 ¥3.5 万/年：刚才浏览的企业版报价高于昨日上限。";
                     t1Caret.style.display = "none";
                   }
                   turn2El.style.display = (scIdx === 0 && t >= 7600) ? "block" : "none";
                   fInputEl.textContent = "";
                   fPhEl.style.display = "inline";
+                  launcherEl.style.height = "auto";
+                  const natH = launcherEl.offsetHeight;
+                  if (t >= 4400 && t <= 4740) {
+                    const p = Math.max(0, Math.min(1, (t - 4400) / 340));
+                    launcherEl.style.height = (102 + (natH - 102) * (1 - Math.pow(1 - p, 3))).toFixed(1) + "px";
+                  } else {
+                    launcherEl.style.height = natH + "px";
+                  }
                 } else {
+                  launcherEl.style.height = "auto";
                   searchWellEl.style.display = "block";
                   fastStageEl.style.display = "none";
                   if (includeTyped && isInput) {
@@ -431,6 +449,9 @@ enum PrototypeFidelityValidator {
         let agentAnswerBg: String
         let agentAnswerBorderTopWidth: String
         let hasStreamCaret: Bool
+        let hasGrokLoader: Bool
+        let grokNodeCount: Int
+        let hasDisplacementLens: Bool
         let hasFollowupComposer: Bool
         let hasStageFooter: Bool
         let stageFooterText: String
@@ -487,7 +508,10 @@ enum PrototypeFidelityValidator {
         let hadDualActiveRoute: Bool
         let canvasNonTransparentPixels: Int
         let maxVisibleMascots: Int
-        let sawPreTokenCaret: Bool
+        let sawPreTokenGrokLoader: Bool
+        let grokNodeOpacityLevels: Int
+        let sawGrokLoaderWhenSettled: Bool
+        let fastMorphHeightLevels: Int
         let sawStreamingPhase: Bool
         let streamCharCounts: [Int]
         let sawCaretHiddenWhenSettled: Bool
@@ -674,6 +698,9 @@ enum PrototypeFidelityValidator {
             agentAnswerBg: ansStyle ? ansStyle.backgroundColor : "",
             agentAnswerBorderTopWidth: ansStyle ? ansStyle.borderTopWidth : "",
             hasStreamCaret: !!streamCaret,
+            hasGrokLoader: !!document.querySelector(".k-grok-loader"),
+            grokNodeCount: document.querySelectorAll(".k-grok-loader .k-grok-node").length,
+            hasDisplacementLens: !!document.querySelector("feDisplacementMap"),
             hasFollowupComposer: !!followup,
             hasStageFooter: !!footer,
             stageFooterText: footer ? footer.textContent : "",
@@ -715,15 +742,20 @@ enum PrototypeFidelityValidator {
             failures.append("[\(contextName)] .kooro-launcher computed borderTopLeftRadius must be '22px' matching CapiRadius.shell (got '\(dom.launcherRadiusTL)')")
         }
 
-        // G-16.A: Computed surface RGB (#131619 smoked slate, never olive rgba(40,44,42)) + 1px specular glass rim
+        // G-16.A: Computed Liquid Glass translucent RGB (#10141C alpha 0.42..0.84, never olive or dead-opaque 0.90) + 1px specular rim + feDisplacementMap
         if dom.hasLauncher {
             if let bg = parseCSSRGBA(dom.launcherBg) {
-                let isWashedOlive = bg.r >= 35 || bg.g > bg.b + 0.5 || bg.a < 0.85
+                let isWashedOlive = bg.r >= 35 || bg.g > bg.b + 0.5
                 if isWashedOlive {
-                    failures.append("[\(contextName)] G-16.A .kooro-launcher surface RGB must match T1 smokedDark slate (~rgba(19,22,25,0.90)), got washed/olive '\(dom.launcherBg)'")
+                    failures.append("[\(contextName)] G-16.A .kooro-launcher surface RGB must match T1 smoked slate, got washed/olive '\(dom.launcherBg)'")
+                } else if bg.a < 0.42 || bg.a > 0.84 {
+                    failures.append("[\(contextName)] G-16.A .kooro-launcher must use optical translucent Liquid Glass alpha 0.42..0.84 (got '\(dom.launcherBg)')")
                 }
             } else {
                 failures.append("[\(contextName)] G-16.A unable to parse .kooro-launcher backgroundColor '\(dom.launcherBg)'")
+            }
+            if dom.hasIdleTray && !dom.hasDisplacementLens {
+                failures.append("[\(contextName)] G-16.A Liquid Glass prototype must declare inline SVG <feDisplacementMap> bevel refraction lens")
             }
             let borderPx = Double(dom.launcherBorderTopWidth.replacingOccurrences(of: "px", with: "")) ?? 0
             let borderAlpha = parseCSSRGBA(dom.launcherBorderTopColor)?.a ?? 0
@@ -765,7 +797,10 @@ enum PrototypeFidelityValidator {
             failures.append("[\(contextName)] G-16.B Controls missing <svg>/<img> icon vector: \(dom.missingVectorControls)")
         }
 
-        // G-16.K / G-20: Conversational Personal Agent anatomy (right user bubble + direct-on-glass answer + stream caret + bottom follow-up bar)
+        // G-16.K / G-20 / G-21: Conversational Personal Agent anatomy + Grok Bot neural loader
+        if dom.hasIdleTray && (!dom.hasGrokLoader || dom.grokNodeCount < 4) {
+            failures.append("[\(contextName)] G-16.L Missing 4-node Grok Bot loading indicator '.k-grok-loader' with >= 4 '.k-grok-node' elements (hasLoader=\(dom.hasGrokLoader), nodes=\(dom.grokNodeCount))")
+        }
         if !dom.hasUserBubble || dom.userBubbleRadiusTL != "\(Int(CapiRadius.inner))px" {
             failures.append("[\(contextName)] G-16.K .k-user-bubble radius must match CapiRadius.inner ('14px', got '\(dom.userBubbleRadiusTL)')")
         }
@@ -899,7 +934,8 @@ enum PrototypeFidelityValidator {
                 }
             }
 
-            // Dense 60fps (16.67ms) frame sweep validating scale=1.0, topDrift=0px, heights, conversational layout, Canvas mascot, & streaming
+            // Dense 60fps (16.67ms) frame sweep validating scale=1.0, topDrift=0px, Liquid Glass morphing, Grok loading wave & streaming
+            let procStartMs = sc.phases.first(where: { $0.name == "process" })?.startMs ?? -1
             let resStartMs = sc.phases.first(where: { $0.name == "result" })?.startMs ?? -1
             let endFadeLimitMs = max(resStartMs + 500, sc.durationMs - 900)
             let sweepJSON = try await evalString(webView: webView, script: """
@@ -919,7 +955,10 @@ enum PrototypeFidelityValidator {
               let hadDualActiveRoute = false;
               let maxNonTransparent = 0;
               let maxVisibleMascots = 0;
-              let sawPreTokenCaret = false;
+              let sawPreTokenGrokLoader = false;
+              const grokOpacities = new Set();
+              let sawGrokLoaderWhenSettled = false;
+              const morphHeights = new Set();
               let sawStreamingPhase = false;
               const streamLens = [];
               let sawCaretHiddenWhenSettled = false;
@@ -1033,6 +1072,9 @@ enum PrototypeFidelityValidator {
                   maxVisibleMascots = Math.max(maxVisibleMascots, visibleMascotCount);
 
                   if (fastVis) {
+                    if (\(sc.expectsProcessStage == true ? "true" : "false") && t >= \(procStartMs) && t <= \(procStartMs + 360.0)) {
+                      morphHeights.add(Math.round(launcher.offsetHeight));
+                    }
                     const visibleBubbles = Array.from(fastEl.querySelectorAll(".k-user-bubble")).filter(b => vis(b) && (b.textContent || "").trim().length > 0);
                     maxVisibleUserBubbles = Math.max(maxVisibleUserBubbles, visibleBubbles.length);
                     if (visibleBubbles.length === 0) {
@@ -1041,18 +1083,26 @@ enum PrototypeFidelityValidator {
 
                     const visibleAnswers = Array.from(fastEl.querySelectorAll(".k-agent-answer")).filter(vis);
                     const lastAns = visibleAnswers[visibleAnswers.length - 1] || null;
+                    const visibleLoaders = Array.from(fastEl.querySelectorAll(".k-grok-loader")).filter(vis);
                     const visibleCarets = Array.from(fastEl.querySelectorAll(".k-stream-caret")).filter(vis);
-                    if (visibleCarets.length > 0 && lastAns) {
+                    if (lastAns) {
                       const ansChars = (lastAns.textContent || "").trim().length;
-                      if (ansChars === 0) {
-                        sawPreTokenCaret = true;
-                      } else {
+                      if (visibleLoaders.length > 0 && ansChars === 0) {
+                        const firstNodes = visibleLoaders[0].querySelectorAll(".k-grok-node");
+                        if (firstNodes.length >= 4) {
+                          sawPreTokenGrokLoader = true;
+                          firstNodes.forEach(nd => {
+                            grokOpacities.add(Math.round(Number(getComputedStyle(nd).opacity) * 100));
+                          });
+                        }
+                      } else if (visibleCarets.length > 0 && ansChars > 0) {
                         sawStreamingPhase = true;
                         streamLens.push(ansChars);
                       }
                     }
-                    if (\(sc.expectsProcessStage == true ? "true" : "false") && t >= \(resStartMs) && t <= \(endFadeLimitMs) && lastAns && (lastAns.textContent || "").trim().length > 5 && visibleCarets.length === 0) {
-                      sawCaretHiddenWhenSettled = true;
+                    if (\(sc.expectsProcessStage == true ? "true" : "false") && t >= \(resStartMs) && t <= \(endFadeLimitMs) && lastAns && (lastAns.textContent || "").trim().length > 5) {
+                      if (visibleCarets.length === 0) sawCaretHiddenWhenSettled = true;
+                      if (visibleLoaders.length > 0) sawGrokLoaderWhenSettled = true;
                     }
 
                     for (const ansEl of visibleAnswers) {
@@ -1109,7 +1159,10 @@ enum PrototypeFidelityValidator {
                 hadDualActiveRoute,
                 canvasNonTransparentPixels: maxNonTransparent,
                 maxVisibleMascots,
-                sawPreTokenCaret,
+                sawPreTokenGrokLoader,
+                grokNodeOpacityLevels: grokOpacities.size,
+                sawGrokLoaderWhenSettled,
+                fastMorphHeightLevels: morphHeights.size,
                 sawStreamingPhase,
                 streamCharCounts: streamLens,
                 sawCaretHiddenWhenSettled,
@@ -1165,8 +1218,14 @@ enum PrototypeFidelityValidator {
                 if sweep.sawBoxedAnswerDuringFast {
                     failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' wrapped .k-agent-answer inside an inner card box/border during .fast stage")
                 }
-                if !sweep.sawPreTokenCaret {
-                    failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' missing calm pre-token luminous .k-stream-caret beat before tokens begin")
+                if !sweep.sawPreTokenGrokLoader || sweep.grokNodeOpacityLevels < 3 {
+                    failures.append("[\(contextName)] G-16.L Scenario[\(scIdx)] '\(sc.id)' must display animated 4-node Grok Bot '.k-grok-loader' wave (>= 3 opacity levels, got loader=\(sweep.sawPreTokenGrokLoader), levels=\(sweep.grokNodeOpacityLevels)) during pre-token beat")
+                }
+                if sweep.sawGrokLoaderWhenSettled {
+                    failures.append("[\(contextName)] G-16.L Scenario[\(scIdx)] '\(sc.id)' .k-grok-loader must vanish once answer settles")
+                }
+                if dom.hasIdleTray && sweep.fastMorphHeightLevels < 4 {
+                    failures.append("[\(contextName)] G-16.L Scenario[\(scIdx)] '\(sc.id)' 102px compose -> .fast stage must animate Liquid Glass height morph across >= 4 distinct heights (got \(sweep.fastMorphHeightLevels), jump cut forbidden)")
                 }
                 if !sweep.sawCaretHiddenWhenSettled {
                     failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' .k-stream-caret must disappear once answer settles")
