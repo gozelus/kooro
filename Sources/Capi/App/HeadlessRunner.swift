@@ -2892,7 +2892,7 @@ enum HeadlessRunner {
             本次会议没有转写内容，无法得出任何结论。
             """,
             engineBadge: "双轨纪要",
-            memoryFootprints: ["已归档会议纪要至本地记忆库"],
+            memoryFootprints: ["已归档会议纪要"],
             sourceFilePath: "/tmp/summary.md",
             createdAt: now
         )

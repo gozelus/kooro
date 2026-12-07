@@ -165,7 +165,7 @@ struct LauncherRunningStageView: View {
         if isStopped {
             return lastLine ?? "已中止本次运行"
         }
-        return lastLine ?? "只读采样分析中"
+        return lastLine ?? harnessLabel
     }
 
     var body: some View {
@@ -270,43 +270,6 @@ struct LauncherRunningStageView: View {
 
             if !liveOutputTailLines.isEmpty {
                 VStack(alignment: .leading, spacing: 5.z(z)) {
-                    HStack(spacing: 6.z(z)) {
-                        Image(systemName: isStopped ? "stop.circle.fill" : "waveform")
-                            .font(.system(size: 10.5.z(z), weight: .semibold))
-                            .foregroundStyle(isStopped ? resolvedSurface.ink3 : resolvedSurface.accentSky)
-                            .contentTransition(.symbolEffect(.replace))
-                            .symbolEffect(
-                                .variableColor.iterative,
-                                options: .repeating,
-                                isActive: !isStopped && !reduceMotion && !model.isSnapshotMode
-                            )
-                            .accessibilityHidden(true)
-
-                        Text("实时输出流")
-                            .font(.system(size: 10.5.z(z), weight: .semibold))
-                            .foregroundStyle(resolvedSurface.ink2)
-
-                        Spacer(minLength: 4.z(z))
-
-                        HStack(spacing: 2.z(z)) {
-                            Text("最新")
-                            Text("\(liveOutputTailLines.count)")
-                                .monospacedDigit()
-                                .contentTransition(
-                                    reduceMotion || model.isSnapshotMode
-                                        ? .opacity
-                                        : .numericText(countsDown: false)
-                                )
-                                .animation(
-                                    CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-                                    value: liveOutputTailLines.count
-                                )
-                            Text("行")
-                        }
-                        .font(.system(size: 10.z(z), weight: .regular, design: .monospaced))
-                        .foregroundStyle(resolvedSurface.ink3)
-                    }
-
                     if model.isSnapshotMode {
                         Text(liveOutputTailLines.joined(separator: "\n"))
                             .font(.system(size: 11.z(z), weight: .regular, design: .monospaced))
@@ -464,7 +427,58 @@ struct LauncherRunningStageView: View {
     }
 }
 
-// MARK: - Stage 3: Inline Fast Answer View
+// MARK: - Stage 3: Conversational Inline Fast Answer View (Zero Box-in-Box, Direct-on-Glass)
+
+private struct FastStageMascotAvatarView: View {
+    let mascot: MascotController
+    let surface: LauncherSurfacePalette
+    @Environment(\.capiZoom) private var z
+
+    var body: some View {
+        ZStack {
+            TitaniumMascotView(
+                size: 36,
+                radius: 12.8,
+                rig: mascot.rig
+            )
+        }
+        .frame(width: 30.z(z).rounded(), height: 30.z(z).rounded())
+        .shadow(
+            color: surface.isDark ? .black.opacity(0.26) : Color(hex: 0x121614, alpha: 0.18),
+            radius: (surface.isDark ? 3.0 : 2.0).z(z),
+            x: 0,
+            y: 1.5.z(z)
+        )
+        .allowsHitTesting(false)
+        .accessibilityLabel("Kooro 形象")
+    }
+}
+
+private struct FastStreamCaretView: View {
+    let color: Color
+    let isAnimating: Bool
+    @Environment(\.capiZoom) private var z
+
+    var body: some View {
+        let caret = Capsule(style: .continuous)
+            .fill(color)
+            .frame(width: 2.5.z(z), height: 15.z(z))
+
+        Group {
+            if isAnimating {
+                caret
+                    .phaseAnimator([false, true]) { content, bright in
+                        content.opacity(bright ? 0.96 : 0.28)
+                    } animation: { _ in
+                        CapiMotion.standard(reduceMotion: false, isSnapshot: false)
+                    }
+            } else {
+                caret.opacity(0.92)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
 
 struct LauncherFastStageView: View {
     @Bindable var model: CapiAppModel
@@ -479,6 +493,288 @@ struct LauncherFastStageView: View {
         model.assistantInlineMode == .answering
     }
 
+    private var hasActiveTurn: Bool {
+        !model.lastFastQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !model.assistantAnswerMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || isAnswering
+            || model.isStreamingInlineAnswer
+            || !(model.assistantErrorMessage ?? "").isEmpty
+    }
+
+    private var scrollBottomAnchorKey: Int {
+        model.fastConversationHistory.count * 100_000
+            + model.assistantAnswerMarkdown.count
+            + (isAnswering ? 1 : 0)
+            + model.assistantSourceCitations.count * 17
+    }
+
+    var body: some View {
+        let increaseContrast = colorSchemeContrast == .increased
+        let resolvedSurface = surface.resolved(
+            increaseContrast: increaseContrast,
+            reduceTransparency: reduceTransparency
+        )
+        let shouldHugCompact = model.fastConversationHistory.isEmpty && model.assistantAnswerMarkdown.count < 240
+
+        Group {
+            if model.isSnapshotMode {
+                SnapshotSafeScrollView(isSnapshotMode: true, showsIndicators: false) {
+                    conversationThread(
+                        resolvedSurface: resolvedSurface,
+                        increaseContrast: increaseContrast
+                    )
+                }
+                .frame(maxHeight: 248.z(z))
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        conversationThread(
+                            resolvedSurface: resolvedSurface,
+                            increaseContrast: increaseContrast
+                        )
+                    }
+                    .defaultScrollAnchor(.bottom)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .fixedSize(horizontal: false, vertical: shouldHugCompact)
+                    .frame(maxHeight: 248.z(z))
+                    .onChange(of: scrollBottomAnchorKey) { _, _ in
+                        proxy.scrollTo("fast-thread-bottom", anchor: .bottom)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14.z(z))
+        .padding(.top, 4.z(z))
+        .padding(.bottom, 8.z(z))
+    }
+
+    private func conversationThread(
+        resolvedSurface: LauncherSurfacePalette,
+        increaseContrast: Bool
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 14.z(z)) {
+            ForEach(model.fastConversationHistory) { turn in
+                fastTurnBlock(
+                    query: turn.query,
+                    markdown: turn.answerMarkdown,
+                    citations: turn.citations,
+                    errorText: nil,
+                    isLiveTurn: false,
+                    resolvedSurface: resolvedSurface,
+                    increaseContrast: increaseContrast
+                )
+            }
+
+            if hasActiveTurn {
+                fastTurnBlock(
+                    query: model.lastFastQuery,
+                    markdown: model.assistantAnswerMarkdown,
+                    citations: model.assistantSourceCitations,
+                    errorText: model.assistantErrorMessage,
+                    isLiveTurn: true,
+                    resolvedSurface: resolvedSurface,
+                    increaseContrast: increaseContrast
+                )
+            }
+
+            Color.clear
+                .frame(height: 1)
+                .id("fast-thread-bottom")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func fastTurnBlock(
+        query: String,
+        markdown: String,
+        citations: [CockpitNoteCitation],
+        errorText: String?,
+        isLiveTurn: Bool,
+        resolvedSurface: LauncherSurfacePalette,
+        increaseContrast: Bool
+    ) -> some View {
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedMarkdown = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasError = !(errorText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let isPreTokenBeat = isLiveTurn && (isAnswering || model.isStreamingInlineAnswer) && trimmedMarkdown.isEmpty && !hasError
+
+        return VStack(alignment: .leading, spacing: 10.z(z)) {
+            if !trimmedQuery.isEmpty {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 56.z(z))
+                    Text(trimmedQuery)
+                        .font(.system(size: 13.5.z(z), weight: .medium))
+                        .foregroundStyle(resolvedSurface.ink)
+                        .lineSpacing(3.z(z))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12.z(z))
+                        .padding(.vertical, 7.z(z))
+                        .background {
+                            stageCardFill(resolvedSurface.pillActiveBg, zoom: z)
+                        }
+                        .overlay {
+                            if increaseContrast {
+                                stageCardStroke(resolvedSurface.selectedRowStroke, zoom: z)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                }
+            }
+
+            HStack(alignment: .top, spacing: 10.z(z)) {
+                if isLiveTurn {
+                    FastStageMascotAvatarView(mascot: model.mascot, surface: resolvedSurface)
+                } else {
+                    Image(systemName: "sparkle")
+                        .font(.system(size: 11.z(z), weight: .medium))
+                        .foregroundStyle(resolvedSurface.ink3)
+                        .frame(width: 30.z(z), height: 24.z(z))
+                        .accessibilityHidden(true)
+                }
+
+                VStack(alignment: .leading, spacing: 8.z(z)) {
+                    if let errorText, hasError {
+                        HStack(alignment: .top, spacing: 8.z(z)) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12.z(z), weight: .medium))
+                                .foregroundStyle(resolvedSurface.accentDanger)
+                                .accessibilityHidden(true)
+                            Text(errorText)
+                                .font(.system(size: 13.z(z), weight: .regular))
+                                .foregroundStyle(resolvedSurface.accentDanger)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 2.z(z))
+                    } else if isPreTokenBeat {
+                        FastStreamCaretView(
+                            color: resolvedSurface.accentSky,
+                            isAnimating: !reduceMotion && !model.isSnapshotMode
+                        )
+                        .padding(.top, 5.z(z))
+                    } else {
+                        LauncherMarkdownTextView(
+                            source: markdown,
+                            color: resolvedSurface.ink,
+                            fontSize: 13.5,
+                            omitTitleIfMatching: nil
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(.top, 2.z(z))
+
+                        if isLiveTurn && model.isStreamingInlineAnswer {
+                            FastStreamCaretView(
+                                color: resolvedSurface.accentSky,
+                                isAnimating: !reduceMotion && !model.isSnapshotMode
+                            )
+                        }
+                    }
+
+                    if !citations.isEmpty && (!isLiveTurn || !isAnswering) {
+                        citationCapsulesRow(
+                            citations: citations,
+                            showKeycaps: isLiveTurn,
+                            resolvedSurface: resolvedSurface,
+                            increaseContrast: increaseContrast
+                        )
+                        .transition(.opacity)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .animation(
+            CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
+            value: citations.map(\.id)
+        )
+    }
+
+    private func citationCapsulesRow(
+        citations: [CockpitNoteCitation],
+        showKeycaps: Bool,
+        resolvedSurface: LauncherSurfacePalette,
+        increaseContrast: Bool
+    ) -> some View {
+        let citationPalette: FlexokiPalette = resolvedSurface.isDark ? .dark : .light
+        return HStack(spacing: 6.z(z)) {
+            ForEach(Array(citations.prefix(3).enumerated()), id: \.element.id) { idx, citation in
+                HStack(spacing: 5.z(z)) {
+                    if showKeycaps {
+                        KeycapBadge(
+                            text: "⌘\(idx + 1)",
+                            palette: citationPalette,
+                            surface: resolvedSurface
+                        )
+                    }
+                    Image(systemName: citationSymbolName(for: citation))
+                        .font(.system(size: 10.z(z), weight: .medium))
+                        .foregroundStyle(resolvedSurface.ink2)
+                        .accessibilityHidden(true)
+                    Text(citation.title)
+                        .font(.system(size: 11.z(z), weight: .medium))
+                        .foregroundStyle(resolvedSurface.ink)
+                        .lineLimit(1)
+                    Text(citation.dateLabel)
+                        .font(.system(size: 10.z(z), weight: .regular, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(resolvedSurface.ink2)
+                }
+                .padding(.horizontal, 7.z(z))
+                .frame(height: 24.z(z))
+                .background {
+                    Capsule()
+                        .fill(resolvedSurface.pillBg)
+                }
+                .overlay {
+                    if increaseContrast {
+                        Capsule()
+                            .strokeBorder(resolvedSurface.pillBorderHC, lineWidth: 1)
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func citationSymbolName(for citation: CockpitNoteCitation) -> String {
+        let hay = "\(citation.title) \(citation.filePath)".lowercased()
+        if hay.contains("日历") || hay.contains("日程") || hay.contains("会议") {
+            return "calendar"
+        }
+        if hay.contains("天气") || hay.contains("降雨") || hay.contains("气象") {
+            return "cloud.rain"
+        }
+        if hay.contains("http") || hay.contains("网页") || hay.contains("报价") || hay.contains("aws") {
+            return "globe"
+        }
+        return "doc.text"
+    }
+}
+
+struct LauncherFastStageFooterView: View {
+    @Bindable var model: CapiAppModel
+    let surface: LauncherSurfacePalette
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.capiZoom) private var z
+
+    private var hints: [StageKeycapHint] {
+        if model.assistantInlineMode == .answering || model.isStreamingInlineAnswer {
+            return [StageKeycapHint("⌘.", "停止")]
+        }
+        var items: [StageKeycapHint] = []
+        if !model.assistantAnswerMarkdown.isEmpty {
+            items.append(StageKeycapHint("⌘S", "存入记忆"))
+            items.append(StageKeycapHint("⇧⌘C", "复制"))
+        }
+        if !model.lastFastQuery.isEmpty {
+            items.append(StageKeycapHint("⌘↵", "转后台"))
+        }
+        return items
+    }
+
     var body: some View {
         let increaseContrast = colorSchemeContrast == .increased
         let resolvedSurface = surface.resolved(
@@ -486,234 +782,15 @@ struct LauncherFastStageView: View {
             reduceTransparency: reduceTransparency
         )
 
-        VStack(alignment: .leading, spacing: 10.z(z)) {
-            if isAnswering {
-                shimmerSkeleton(resolvedSurface: resolvedSurface)
-                    .transition(.opacity)
-
-                StageKeycapFooterBar(
-                    hints: [StageKeycapHint("⌘.", "停止")],
-                    surface: resolvedSurface,
-                    increaseContrast: increaseContrast
-                )
-            } else {
-                settledContent(resolvedSurface: resolvedSurface, increaseContrast: increaseContrast)
-                    .transition(.opacity)
-            }
-        }
+        StageKeycapFooterBar(
+            hints: hints,
+            surface: resolvedSurface,
+            increaseContrast: increaseContrast
+        )
         .padding(.horizontal, 8.z(z))
-        .padding(.top, 6.z(z))
-        .padding(.bottom, 6.z(z))
-        .animation(
-            CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-            value: isAnswering
-        )
-    }
-
-    private func shimmerSkeleton(resolvedSurface: LauncherSurfacePalette) -> some View {
-        VStack(alignment: .leading, spacing: 9.z(z)) {
-            skeletonBar(width: 190.z(z), height: 12.z(z), resolvedSurface: resolvedSurface)
-            skeletonBar(width: nil, height: 56.z(z), resolvedSurface: resolvedSurface)
-            skeletonBar(width: 300.z(z), height: 12.z(z), resolvedSurface: resolvedSurface)
-        }
-        .padding(.vertical, 2.z(z))
-    }
-
-    private func skeletonBar(
-        width: CGFloat?,
-        height: CGFloat,
-        resolvedSurface: LauncherSurfacePalette
-    ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: CapiRadius.iconTile.z(z), style: .continuous)
-        return Group {
-            if model.isSnapshotMode || reduceMotion {
-                shape
-                    .fill(resolvedSurface.cardBg)
-            } else {
-                shape
-                    .fill(resolvedSurface.cardBg)
-                    .phaseAnimator([false, true]) { content, bright in
-                        content.opacity(bright ? 1.0 : 0.55)
-                    } animation: { _ in
-                        CapiMotion.standard(reduceMotion: false, isSnapshot: false)
-                    }
-            }
-        }
-        .frame(maxWidth: width ?? .infinity, alignment: .leading)
-        .frame(height: height)
-    }
-
-    private func settledContent(
-        resolvedSurface: LauncherSurfacePalette,
-        increaseContrast: Bool
-    ) -> some View {
-        let hasError = !(model.assistantErrorMessage ?? "").isEmpty
-
-        return VStack(alignment: .leading, spacing: 10.z(z)) {
-            HStack(spacing: 10.z(z)) {
-                VStack(alignment: .leading, spacing: 2.z(z)) {
-                    Text(model.lastFastQuery.isEmpty ? "本地记忆速答" : model.lastFastQuery)
-                        .font(.system(size: 13.z(z), weight: .semibold))
-                        .foregroundStyle(resolvedSurface.ink)
-                        .lineLimit(1)
-
-                    Group {
-                        if model.isStreamingInlineAnswer {
-                            HStack(spacing: 4.z(z)) {
-                                Text("正在流式生成")
-                                Image(systemName: "ellipsis")
-                                    .symbolEffect(
-                                        .variableColor.iterative,
-                                        options: .repeating,
-                                        isActive: !reduceMotion && !model.isSnapshotMode
-                                    )
-                                    .accessibilityHidden(true)
-                            }
-                            .foregroundStyle(resolvedSurface.accentSky)
-                            .transition(.opacity)
-                        } else if model.assistantSourceCitations.isEmpty {
-                            Text("本地记忆库")
-                                .foregroundStyle(resolvedSurface.ink2)
-                                .transition(.opacity)
-                        } else {
-                            HStack(spacing: 2.z(z)) {
-                                Text("命中")
-                                Text("\(model.assistantSourceCitations.count)")
-                                    .monospacedDigit()
-                                    .contentTransition(
-                                        reduceMotion || model.isSnapshotMode
-                                            ? .opacity
-                                            : .numericText(countsDown: false)
-                                    )
-                                    .animation(
-                                        CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-                                        value: model.assistantSourceCitations.count
-                                    )
-                                Text("条本地记录")
-                            }
-                            .foregroundStyle(resolvedSurface.ink2)
-                            .transition(.opacity)
-                        }
-                    }
-                    .font(.system(size: 11.z(z), weight: .regular))
-                }
-                .animation(
-                    CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-                    value: model.isStreamingInlineAnswer
-                )
-
-                Spacer(minLength: 8.z(z))
-            }
-            .padding(.horizontal, 4.z(z))
-
-            Group {
-                if let error = model.assistantErrorMessage, !error.isEmpty {
-                    HStack(alignment: .top, spacing: 8.z(z)) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 12.z(z), weight: .medium))
-                            .foregroundStyle(resolvedSurface.accentDanger)
-                            .accessibilityHidden(true)
-                        Text(error)
-                            .font(.system(size: 12.5.z(z), weight: .regular))
-                            .foregroundStyle(resolvedSurface.accentDanger)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(11.z(z))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background {
-                        stageCardFill(resolvedSurface.cardBg, zoom: z)
-                    }
-                    .overlay {
-                        stageCardStroke(
-                            increaseContrast ? resolvedSurface.cardBorderHC : resolvedSurface.cardBorder,
-                            zoom: z
-                        )
-                        .allowsHitTesting(false)
-                    }
-                    .transition(.opacity)
-                } else {
-                    ScrollableOrFitMarkdownCard(
-                        markdown: model.assistantAnswerMarkdown,
-                        omitTitleIfMatching: nil,
-                        surface: resolvedSurface,
-                        maxBodyHeight: 168,
-                        isSnapshotMode: model.isSnapshotMode
-                    )
-                    .transition(.opacity)
-                }
-            }
-            .animation(
-                CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-                value: hasError
-            )
-
-            if !model.assistantSourceCitations.isEmpty {
-                let citationPalette: FlexokiPalette = resolvedSurface.isDark ? .dark : .light
-                HStack(spacing: 6.z(z)) {
-                    ForEach(Array(model.assistantSourceCitations.prefix(3).enumerated()), id: \.element.id) { idx, citation in
-                        HStack(spacing: 5.z(z)) {
-                            KeycapBadge(
-                                text: "⌘\(idx + 1)",
-                                palette: citationPalette,
-                                surface: resolvedSurface
-                            )
-                            Image(systemName: "doc.text")
-                                .font(.system(size: 10.z(z), weight: .medium))
-                                .foregroundStyle(resolvedSurface.ink2)
-                                .accessibilityHidden(true)
-                            Text(citation.title)
-                                .font(.system(size: 11.z(z), weight: .medium))
-                                .foregroundStyle(resolvedSurface.ink)
-                                .lineLimit(1)
-                            Text(citation.dateLabel)
-                                .font(.system(size: 10.z(z), weight: .regular, design: .monospaced))
-                                .monospacedDigit()
-                                .foregroundStyle(resolvedSurface.ink2)
-                        }
-                        .padding(.horizontal, 7.z(z))
-                        .frame(height: 24.z(z))
-                        .background {
-                            Capsule()
-                                .fill(resolvedSurface.pillBg)
-                        }
-                        .overlay {
-                            if increaseContrast {
-                                Capsule()
-                                    .strokeBorder(resolvedSurface.pillBorderHC, lineWidth: 1)
-                            }
-                        }
-                        .allowsHitTesting(false)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .transition(.opacity)
-            }
-
-            StageKeycapFooterBar(
-                hints: fastStageFooterHints,
-                surface: resolvedSurface,
-                increaseContrast: increaseContrast
-            )
-        }
-        .animation(
-            CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-            value: model.assistantSourceCitations.map(\.id)
-        )
-    }
-
-    private var fastStageFooterHints: [StageKeycapHint] {
-        if model.isStreamingInlineAnswer {
-            return [StageKeycapHint("⌘.", "停止")]
-        }
-        var hints: [StageKeycapHint] = []
-        if !model.assistantAnswerMarkdown.isEmpty {
-            hints.append(StageKeycapHint("⌘S", "存入记忆"))
-            hints.append(StageKeycapHint("⇧⌘C", "复制"))
-        }
-        if !model.lastFastQuery.isEmpty {
-            hints.append(StageKeycapHint("⌘↵", "转后台"))
-        }
-        return hints
+        .padding(.top, 2.z(z))
+        .padding(.bottom, 4.z(z))
+        .frame(height: 32.z(z))
     }
 }
 

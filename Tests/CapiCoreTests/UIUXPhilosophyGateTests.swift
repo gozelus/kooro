@@ -219,7 +219,15 @@ final class UIUXPhilosophyGateTests: XCTestCase {
             "毫秒检索",
             #"compactTag("本地记忆")"#,
             #"compactTag("Auto 权限")"#,
-            "感知正常"
+            "感知正常",
+            "正在流式生成",
+            "正在思考…",
+            "正在输出…",
+            "条本地记录",
+            "本地记忆库",
+            "本地记忆速答",
+            "实时输出流",
+            "只读采样分析中"
         ]
         for file in viewAndStateSources {
             let stripped = stripSwiftCommentsPreservingLines(file.content)
@@ -1221,5 +1229,100 @@ final class UIUXPhilosophyGateTests: XCTestCase {
             i += 1
         }
         return hits
+    }
+
+    // MARK: - Gate G-20: Zero Self-Explanatory Meta-UI & Conversational Personal Agent UX
+
+    func testZeroSelfExplanatoryMetaUIAndConversationalFastStageGate() throws {
+        let root = try Self.repoRootURL()
+        var viewSources: [String: String] = [:]
+        for fileURL in try swiftFiles(under: "Sources/Capi/Views") {
+            let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+            let rel = fileURL.path.hasPrefix(prefix) ? String(fileURL.path.dropFirst(prefix.count)) : fileURL.lastPathComponent
+            viewSources[rel] = try String(contentsOf: fileURL, encoding: .utf8)
+        }
+        let modelSource = try readSource("Sources/Capi/State/CapiAppModel.swift")
+
+        let failures = Self.validatePersonalAgentConversationalStageAndZeroExplanatoryUI(
+            viewSources: viewSources,
+            modelSource: modelSource
+        )
+        XCTAssertTrue(failures.isEmpty, "Gate G-20 failed:\n\(failures.joined(separator: "\n"))")
+    }
+
+    static func validatePersonalAgentConversationalStageAndZeroExplanatoryUI(
+        viewSources: [String: String],
+        modelSource: String
+    ) -> [String] {
+        var failures: [String] = []
+        let forbiddenMetaStrings = [
+            "正在流式生成",
+            "正在思考…",
+            "正在输出…",
+            "条本地记录",
+            "本地记忆库",
+            "本地记忆速答",
+            "实时输出流",
+            "只读采样分析中"
+        ]
+
+        for (relPath, raw) in viewSources.sorted(by: { $0.key < $1.key }) {
+            let clean = stripSwiftCommentsPreservingLines(raw)
+            for bad in forbiddenMetaStrings where clean.contains(bad) {
+                failures.append("Gate G-20: Self-explanatory meta-UI string '\(bad)' forbidden in \(relPath)")
+            }
+        }
+
+        let cleanModel = stripSwiftCommentsPreservingLines(modelSource)
+        if !cleanModel.contains("launcherAgentRoute: LauncherAgentRoute = .fastAnswer") {
+            failures.append("Gate G-20: CapiAppModel must default launcherAgentRoute to .fastAnswer so plain Return answers inline immediately")
+        }
+        if !cleanModel.contains("fastConversationHistory") {
+            failures.append("Gate G-20: CapiAppModel must retain fastConversationHistory for multi-turn conversational follow-ups")
+        }
+
+        let searchWellClean = stripSwiftCommentsPreservingLines(
+            viewSources["Sources/Capi/Views/Launcher/LauncherSearchWellView.swift"] ?? ""
+        )
+        if let fastIdx = searchWellClean.range(of: "route: .fastAnswer")?.lowerBound,
+           let bgIdx = searchWellClean.range(of: "route: .background")?.lowerBound,
+           bgIdx < fastIdx
+        {
+            failures.append("Gate G-20: LauncherSearchWellView routeSelectorGroup must place .fastAnswer (快答) first before .background (后台)")
+        } else if searchWellClean.range(of: "route: .fastAnswer") == nil || searchWellClean.range(of: "route: .background") == nil {
+            failures.append("Gate G-20: LauncherSearchWellView missing .fastAnswer / .background route pills")
+        }
+        if !searchWellClean.contains("isFastFollowUpComposer") {
+            failures.append("Gate G-20: LauncherSearchWellView must switch to compact bottom follow-up bar (isFastFollowUpComposer) in .fast stage")
+        }
+
+        let rootClean = stripSwiftCommentsPreservingLines(
+            viewSources["Sources/Capi/Views/RootLauncherView.swift"] ?? ""
+        )
+        if let stageRange = rootClean.range(of: "LauncherFastStageView("),
+           let wellRange = rootClean.range(of: "LauncherSearchWellView(")
+        {
+            if stageRange.lowerBound > wellRange.lowerBound {
+                failures.append("Gate G-20: RootLauncherView must place LauncherFastStageView above LauncherSearchWellView (bottom follow-up bar, chronological thread)")
+            }
+        } else {
+            failures.append("Gate G-20: RootLauncherView missing LauncherFastStageView or LauncherSearchWellView")
+        }
+
+        let detailClean = stripSwiftCommentsPreservingLines(
+            viewSources["Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift"] ?? ""
+        )
+        if detailClean.contains("shimmerSkeleton") || detailClean.contains("skeletonBar") {
+            failures.append("Gate G-20: LauncherFastStageView must keep the user question visible with a calm breathing cursor instead of shimmerSkeleton boxes")
+        }
+        if let fastIdx = detailClean.range(of: "struct LauncherFastStageView")?.lowerBound {
+            let fastEnd = detailClean.range(of: "struct LauncherRecallStageView")?.lowerBound ?? detailClean.endIndex
+            let fastSection = fastIdx < fastEnd ? String(detailClean[fastIdx..<fastEnd]) : String(detailClean[fastIdx...])
+            if fastSection.contains("ScrollableOrFitMarkdownCard(") || fastSection.contains("stageCardFill(resolvedSurface.cardBg") {
+                failures.append("Gate G-20: LauncherFastStageView must render response prose directly on single-sheet L1 glass (zero inner box-in-box ScrollableOrFitMarkdownCard)")
+            }
+        }
+
+        return failures
     }
 }
