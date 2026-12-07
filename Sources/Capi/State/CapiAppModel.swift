@@ -1457,13 +1457,18 @@ final class CapiAppModel {
             if Self.looksLikeNaturalLanguageAgentQuery(trimmed) {
                 return true
             }
-            // PM-05: Hysteresis avoids single-character boundary flicker when editing an active agent prompt;
-            // exit back to app search once trimmed input drops below 8 characters.
-            if wasAgentIntent && trimmed.count >= 8 {
+            // PM-05: Keep Agent Compose active across CJK edits/backspaces ("今天" -> "今") until cleared,
+            // and keep ASCII compose stable while trimmed.count >= 8 (exiting back to app search below 8).
+            if wasAgentIntent && (trimmed.count >= 8 || trimmed.unicodeScalars.contains(where: Self.isCJKScalar)) {
                 return true
             }
         }
         return false
+    }
+
+    private static func isCJKScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        return (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v)
     }
 
     static func looksLikeNaturalLanguageAgentQuery(_ text: String) -> Bool {
@@ -1476,13 +1481,10 @@ final class CapiAppModel {
             return true
         }
         var cjkCount = 0
-        for scalar in trimmed.unicodeScalars {
-            let v = scalar.value
-            if (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v) {
-                cjkCount += 1
-                if cjkCount >= 2 {
-                    return true
-                }
+        for scalar in trimmed.unicodeScalars where isCJKScalar(scalar) {
+            cjkCount += 1
+            if cjkCount >= 2 {
+                return true
             }
         }
         if trimmed.contains(where: \.isWhitespace) && trimmed.count >= 5 {

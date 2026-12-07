@@ -657,6 +657,35 @@ def audit_swift_file(rel_path: str, content: str) -> list[str]:
             if req not in stripped:
                 v.append(f"[AG-ALIGN-11] SearchTextField.swift missing vertically centered NSTextFieldCell contract '{req}'.")
 
+    # AG-MOTION-12: Gate G-19 Zero-Flash Delete & Top-Pinned Resize Contract
+    if rel_path == "Sources/Capi/Views/CapiPanelRootView.swift":
+        if ".frame(width: scaledCardWidth, height: scaledCardHeight, alignment: .top)" not in stripped:
+            v.append("[AG-MOTION-12] CapiPanelRootView.swift must pin outer container frame with alignment: .top.")
+        for bad in ("value: model.desiredPanelHeight", "value: model.desiredPanelWidth", "value: model.surfaceMode"):
+            if bad in stripped:
+                v.append(f"[AG-MOTION-12] CapiPanelRootView.swift must not animate '{bad}' (causes bottom-origin delete flash).")
+
+    if rel_path == "Sources/Capi/Views/Launcher/LauncherSearchWellView.swift":
+        for bad in ("value: model.isAgentComposeIntent", "value: trailingWellAction"):
+            if bad in stripped:
+                v.append(f"[AG-MOTION-12] LauncherSearchWellView.swift must not animate '{bad}' (ghost overlap on delete).")
+
+    if rel_path == "Sources/Capi/Views/RootLauncherView.swift":
+        for bad in ("value: model.launcherStageMode", "value: model.quickNotePayload"):
+            if bad in stripped:
+                v.append(f"[AG-MOTION-12] RootLauncherView.swift must not animate '{bad}'.")
+
+    if rel_path == "Sources/Capi/App/LauncherPanel.swift":
+        m = re.search(r"func updateSizeKeepingTopCenter\(.*?func updateHeightKeepingTopEdge\(", stripped, re.DOTALL)
+        if m:
+            body = m.group(0)
+            if "CATransaction.setDisableActions(true)" not in body or "Task.sleep" in body:
+                v.append("[AG-MOTION-12] LauncherPanel.updateSizeKeepingTopCenter must disable CATransaction actions without Task.sleep.")
+
+    if rel_path == "Sources/Capi/State/CapiAppModel.swift":
+        if "wasAgentIntent && trimmed.count >= 8" in stripped:
+            v.append("[AG-MOTION-12] CapiAppModel must preserve active compose across CJK backspaces instead of dropping at count < 8.")
+
     return v
 
 
@@ -733,6 +762,14 @@ def audit_html_file(rel_path: str, content: str) -> list[str]:
 
     if re.search(r"expectsProcessStage\s*:\s*true", content) and "追问…" not in content:
         v.append(f"[AG-HTML-10] {rel_path} must clear submitted query to '追问…' placeholder in process/result stage.")
+
+    # AG-HTML-11: Pure scale(1.0) dissolve, live 3D Canvas mascot, 1-char emptyMatch, & streaming subphase
+    if "translateX(-50%) scale(" in content:
+        v.append(f"[AG-HTML-11] Forbidden scale() transform on .kooro-launcher in {rel_path}; real LauncherPanel uses pure scale(1.0) alpha fade.")
+    if re.search(r"expectsProcessStage\s*:\s*true", content):
+        missing_11 = [tok for tok in ("kooro-mascot-canvas", "未找到匹配应用", "正在流式生成", "条本地记录") if tok not in content]
+        if missing_11:
+            v.append(f"[AG-HTML-11] {rel_path} missing 1:1 fidelity elements {missing_11}.")
 
     if "notch-island" in content or "dynamic-island" in content:
         if "#000000" not in content:
@@ -1541,6 +1578,46 @@ def run_self_test() -> int:
         out16 = json.loads(r.stdout)
         reason16 = out16["reason"]
         assert out16["decision"] == "deny" and "rgba(40, 44, 42" in reason16 and "AG-HTML-10" in reason16 and "追问…" in reason16, f"16 failed: {out16}"
+
+        # 17. Backtest Gate G-19 & G-16.F..I: AG-MOTION-12 & AG-HTML-11 block resize/delete flash & fake-scale static HTML
+        bad_panel_root = """
+        struct CapiPanelRootView: View {
+            var body: some View {
+                VStack { EmptyView() }
+                    .frame(width: scaledCardWidth, height: scaledCardHeight)
+                    .animation(CapiMotion.layout(reduceMotion: false), value: model.desiredPanelHeight)
+            }
+        }
+        """
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/Views/CapiPanelRootView.swift"), "Content": bad_panel_root}}},
+            tmp_root,
+        )
+        out17a = json.loads(r.stdout)
+        assert out17a["decision"] == "deny" and "AG-MOTION-12" in out17a["reason"], f"17a failed: {out17a}"
+
+        bad_scaled_html = """<!doctype html><html data-kooro-prototype="v1"><head><style>
+        :root {
+          --capi-launcher-width: 560px; --capi-launcher-idle-height: 368px;
+          --capi-radius-shell: 22px; --capi-radius-inner: 14px;
+          --capi-radius-icon-tile: 6px; --capi-radius-keycap: 5px;
+          --capi-search-font-size: 15.5px; --capi-panel-opaque: #252927; --capi-ink: #F5F7F6;
+        }
+        .kooro-launcher { width: 560px; background: rgba(19, 22, 25, 0.90); border: 1px solid rgba(255,255,255,0.18); backdrop-filter: blur(28px); transform: translateX(-50%) scale(0.97); }
+        .kooro-mascot-img { width: 36px; height: 36px; }
+        </style></head><body>
+        <div class="kooro-launcher"><img class="kooro-mascot-img" src="mascot_resting.png"><div class="kooro-search-input"></div>
+        <div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div><div class="kooro-agent-row2">后台 快答 追问…</div>
+        <div class="kooro-fast-card"></div><div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div><div id="keystrokeProOverlay"></div></div>
+        <script>window.__KOORO_FLOW__={phases:["summon","input","process","result"]}; const s={expectsProcessStage:true};</script></body></html>"""
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / ".private/scaled-no-stream.html"), "Content": bad_scaled_html}}},
+            tmp_root,
+        )
+        out17b = json.loads(r.stdout)
+        assert out17b["decision"] == "deny" and "AG-HTML-11" in out17b["reason"], f"17b failed: {out17b}"
 
     print("AGENT_GUARD_SELFTEST_OK")
     return 0

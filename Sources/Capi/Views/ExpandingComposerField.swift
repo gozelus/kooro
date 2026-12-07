@@ -240,9 +240,9 @@ struct ExpandingComposerField: View {
             }
             .frame(maxWidth: .infinity, minHeight: minRowHeight.z(z), alignment: .leading)
         } else {
-            let verticalCenterPad = unscaledContentHeight <= baseSingleLineHeight + 0.5
-                ? max(0, (minRowHeight.z(z) - scaledContentHeight) / 2.0)
-                : 2.z(z)
+            let isSingleLine = unscaledContentHeight <= baseSingleLineHeight + 0.5
+            let topOpticalPad = max(0, (minRowHeight.z(z) - scaledSingleLine) / 2.0)
+            let bottomPad = isSingleLine ? topOpticalPad : 2.z(z)
 
             AppKitExpandingComposerRepresentable(
                 text: $text,
@@ -269,11 +269,8 @@ struct ExpandingComposerField: View {
                 onEscape: onEscape
             )
             .frame(height: scaledContentHeight)
-            .padding(.vertical, verticalCenterPad)
-            .animation(
-                CapiMotion.glide(reduceMotion: reduceMotion, isSnapshot: isSnapshotMode),
-                value: unscaledContentHeight
-            )
+            .padding(.top, topOpticalPad)
+            .padding(.bottom, bottomPad)
         }
     }
 }

@@ -158,11 +158,16 @@ final class PrototypeFidelityGateTests: XCTestCase {
             border: 1px solid rgba(255, 255, 255, 0.18);
             color: var(--capi-ink);
             padding: 8px 0;
+            position: absolute;
+            left: 50%;
+            top: 44px;
+            transform: translateX(-50%);
           }
           .kooro-search-well { padding: 10px 18px; }
           .k-well-row1 { height: 30px; display: flex; align-items: center; }
-          .kooro-mascot-wrap { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; overflow: visible; }
-          .kooro-mascot-img { width: 36px; height: 36px; display: block; }
+          .kooro-mascot-wrap { position: relative; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; overflow: visible; }
+          .kooro-mascot-img { position: absolute; left: -3px; top: -3px; width: 36px; height: 36px; opacity: 0.001; display: block; }
+          .kooro-mascot-canvas { width: 36px; height: 36px; display: block; }
           .kooro-search-input { font-size: var(--capi-search-font-size); }
           .k-placeholder { font-size: var(--capi-search-font-size); }
           .kooro-clipboard-pill { height: 26px; display: inline-flex; align-items: center; gap: 4px; }
@@ -170,94 +175,141 @@ final class PrototypeFidelityGateTests: XCTestCase {
           .k-route-opt, .k-menu-pill { display: inline-flex; align-items: center; gap: 4px; }
           .k-send-circle { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; }
           .k-idle-tray { height: 300px; display: block; }
+          .k-empty-match { height: 300px; display: none; }
+          .k-settled-q { font-size: 13px; font-weight: 600; }
           .kooro-fast-card { border-radius: var(--capi-radius-inner); }
           #keystrokeProOverlay { opacity: \(keystrokeAlwaysOpaque ? "1" : "0"); }
         </style></head>
         <body>
-          <div class="kooro-launcher">
+          <div class="kooro-launcher" id="launcherEl">
             <div class="kooro-search-well">
               <div class="k-well-row1">
-                <div class="kooro-mascot-wrap"><img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro"></div>
+                <div class="kooro-mascot-wrap"><img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro"><canvas class="kooro-mascot-canvas" id="mascotCanvas" width="72" height="72"></canvas></div>
                 <div class="kooro-search-input" id="queryEl"></div>
                 <span class="k-placeholder" id="placeholderEl">搜索…</span>
                 <div class="kooro-clipboard-pill" id="clipboardPill"><svg width="10" height="10" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8"/></svg><span>剪贴板 ⇧⌘V</span></div>
               </div>
               <div class="kooro-agent-row2" id="agentRow2">
                 <div>
-                  <span class="k-route-opt"><svg width="10" height="10" viewBox="0 0 12 12"><rect x="1" y="2" width="10" height="7"/></svg><span>后台</span></span>
-                  <span class="k-route-opt"><svg width="10" height="10" viewBox="0 0 12 12"><path d="M7 1L3 7h3l-1 4 4-6H6z"/></svg><span>快答</span></span>
+                  <span class="k-route-opt active" id="routeBgEl"><svg width="10" height="10" viewBox="0 0 12 12"><rect x="1" y="2" width="10" height="7"/></svg><span>后台</span></span>
+                  <span class="k-route-opt" id="routeFastEl"><svg width="10" height="10" viewBox="0 0 12 12"><path d="M7 1L3 7h3l-1 4 4-6H6z"/></svg><span>快答</span></span>
                 </div>
                 <div>
-                  <span class="k-menu-pill"><span>Claude</span><svg width="8" height="10" viewBox="0 0 10 12"><path d="M2 4l3-2 3 2M2 8l3 2 3-2"/></svg></span>
+                  <span class="k-menu-pill"><span>Antigravity · Gemini 4 Neon</span><svg width="8" height="10" viewBox="0 0 10 12"><path d="M2 4l3-2 3 2M2 8l3 2 3-2"/></svg></span>
                   <span class="k-menu-pill"><span>Auto</span><svg width="8" height="10" viewBox="0 0 10 12"><path d="M2 4l3-2 3 2M2 8l3 2 3-2"/></svg></span>
                   <span class="k-send-circle"><svg width="10" height="10" viewBox="0 0 12 12"><path d="M6 10V2M3 5l3-3 3 3"/></svg></span>
                 </div>
               </div>
             </div>
             <div class="k-idle-tray" id="idleTrayEl"></div>
-            <div class="kooro-process-active" id="processEl" style="display:none;"></div>
-            <div class="kooro-fast-card" id="resultEl" style="display:none;"></div>
+            <div class="k-empty-match" id="emptyMatchEl"><div>未找到匹配应用</div><div>继续输入问题，或按 Return / ? 向 Kooro 提问</div></div>
+            <div class="kooro-process-active" id="processEl" style="display:none;">
+              <div id="procSkel">loading</div>
+              <div id="procStream" style="display:none;"><div class="k-settled-q">刚才看的云服务报价是多少</div><div>正在流式生成</div><div id="streamBodyEl"></div></div>
+            </div>
+            <div id="fastStageEl" style="display:none;">
+              <div class="k-settled-head"><div class="k-settled-q">刚才看的云服务报价是多少</div><div class="k-settled-meta" id="settledMetaEl">命中 2 条本地记录</div></div>
+              <div class="kooro-fast-card" id="resultEl"></div>
+            </div>
             <div class="kooro-stage-footer" id="footerEl" style="display:none;">⌘⌘ 唤起 · Esc 返回 · ⌘K 更多</div>
           </div>
           <div id="keystrokeProOverlay"><span class="kp-keycap">⌘</span><span class="kp-keycap">⌘</span></div>
           \(kbDeckBlock)
           <script>
+            const launcherEl = document.getElementById("launcherEl");
             const overlay = document.getElementById("keystrokeProOverlay");
             const queryEl = document.getElementById("queryEl");
             const placeholderEl = document.getElementById("placeholderEl");
             const clipboardPill = document.getElementById("clipboardPill");
             const agentRow2 = document.getElementById("agentRow2");
+            const routeBgEl = document.getElementById("routeBgEl");
+            const routeFastEl = document.getElementById("routeFastEl");
             const idleTrayEl = document.getElementById("idleTrayEl");
+            const emptyMatchEl = document.getElementById("emptyMatchEl");
             const processEl = document.getElementById("processEl");
-            const resultEl = document.getElementById("resultEl");
+            const procSkel = document.getElementById("procSkel");
+            const procStream = document.getElementById("procStream");
+            const streamBodyEl = document.getElementById("streamBodyEl");
+            const fastStageEl = document.getElementById("fastStageEl");
             const footerEl = document.getElementById("footerEl");
+            const mctx = document.getElementById("mascotCanvas").getContext("2d");
+            mctx.fillStyle = "#ECEAE3"; mctx.fillRect(10, 10, 52, 52);
             const sampleText = "刚才看的云服务报价是多少";
             const includeTyped = \(includeInputTypingSamples ? "true" : "false");
             window.__KOORO_FLOW__ = {
               getSpec() {
-                const mkScenario = (id, expectsTypedQuery) => ({
+                const mkScenario = (id, idx) => ({
                   id,
                   durationMs: 3200,
-                  expectsTypedQuery,
-                  expectsProcessStage: !\(omitProcessPhase ? "true" : "false"),
+                  expectsTypedQuery: idx < 3,
+                  expectsProcessStage: !\(omitProcessPhase ? "true" : "false") && idx < 3,
+                  expectsDeleteZeroFlash: idx === 3,
                   phases: \(phasesBlock),
-                  keystrokes: [
-                    { tStart: 120, tPeak: 220, tEnd: 360, fadeOutMs: 220, keycaps: ["⌘", "⌘"] },
-                    { tStart: 1200, tPeak: 1280, tEnd: 1400, fadeOutMs: 220, keycaps: ["↵"] }
-                  ]
+                  keystrokes: idx % 2 === 0
+                    ? [
+                        { tStart: 120, tPeak: 220, tEnd: 360, fadeOutMs: 220, keycaps: ["⌘", "⌘"] },
+                        { tStart: 1200, tPeak: 1280, tEnd: 1400, fadeOutMs: 220, keycaps: ["⌘", "↵"] }
+                      ]
+                    : [
+                        { tStart: 120, tPeak: 220, tEnd: 360, fadeOutMs: 220, keycaps: ["⌘", "⌘"] },
+                        { tStart: 950, tPeak: 1030, tEnd: 1120, fadeOutMs: 120, keycaps: ["⇥"] },
+                        { tStart: 1260, tPeak: 1320, tEnd: 1400, fadeOutMs: 220, keycaps: ["↵"] }
+                      ]
                 });
                 return {
                   scenarios: [
-                    mkScenario("s0", true),
-                    mkScenario("s1", true),
-                    mkScenario("s2", false),
-                    mkScenario("s3", false)
+                    mkScenario("s0", 0),
+                    mkScenario("s1", 1),
+                    mkScenario("s2", 2),
+                    mkScenario("s3", 3)
                   ]
                 };
               },
               seek(scIdx, t) {
-                const isIdle = t < 400;
+                launcherEl.style.opacity = "1";
+                launcherEl.style.transform = "translateX(-50%)";
+                const isZeroFlash = scIdx === 3;
+                const isIdle = t < 400 || (isZeroFlash && t >= 1400);
+                const isOneChar = !isZeroFlash && t >= 400 && t < 520;
+                const isZOneChar = isZeroFlash && t >= 400 && t < 520;
                 const isInput = t >= 400 && t < 1400;
-                const isProc = t >= 1400 && t < 2200;
-                const isRes = t >= 2200;
+                const isProc = !isZeroFlash && t >= 1400 && t < 2200;
+                const isRes = !isZeroFlash && t >= 2200;
                 if (includeTyped && isInput) {
-                  const frac = Math.min(1, Math.max(0, (t - 400) / 900));
-                  const count = Math.max(1, Math.round(frac * sampleText.length));
-                  queryEl.textContent = sampleText.slice(0, count);
+                  if (isOneChar || isZOneChar) {
+                    queryEl.textContent = "刚";
+                  } else {
+                    const frac = Math.min(1, Math.max(0, (t - 520) / 780));
+                    const count = Math.max(2, Math.round(frac * sampleText.length));
+                    queryEl.textContent = sampleText.slice(0, count);
+                  }
                 } else {
-                  queryEl.textContent = (!includeTyped && t >= 1400) ? sampleText : "";
+                  queryEl.textContent = (!includeTyped && t >= 1400 && !isZeroFlash) ? sampleText : "";
                 }
+                const qLen = queryEl.textContent.length;
+                const isCompose = isInput && qLen >= 2;
+                const isFast = scIdx === 1 && t >= 1030;
+                routeBgEl.classList.toggle("active", !isFast);
+                routeFastEl.classList.toggle("active", isFast);
                 placeholderEl.textContent = (isProc || isRes) ? "追问…" : "搜索…";
-                placeholderEl.style.display = queryEl.textContent.length > 0 ? "none" : "inline";
+                placeholderEl.style.display = qLen > 0 ? "none" : "inline";
                 clipboardPill.style.display = isIdle ? "inline-flex" : "none";
-                agentRow2.style.display = isInput ? "flex" : "none";
+                agentRow2.style.display = isCompose ? "flex" : "none";
                 idleTrayEl.style.display = isIdle ? "block" : "none";
+                emptyMatchEl.style.display = (isInput && qLen === 1) ? "block" : "none";
                 processEl.style.display = isProc ? "block" : "none";
-                resultEl.style.display = isRes ? "block" : "none";
+                const isStream = isProc && t >= 1800;
+                procSkel.style.display = isStream ? "none" : "block";
+                procStream.style.display = isStream ? "block" : "none";
+                if (isStream) {
+                  const sf = Math.min(1, Math.max(0, (t - 1800) / 380));
+                  streamBodyEl.textContent = "流式生成本地记忆检索结果与实时响应内容".slice(0, Math.max(3, Math.round(sf * 20)));
+                }
+                fastStageEl.style.display = isRes ? "block" : "none";
                 footerEl.style.display = (isProc || isRes) ? "flex" : "none";
                 if (\(keystrokeAlwaysOpaque ? "true" : "false")) {
                   overlay.style.opacity = "1";
-                } else if ((t >= 120 && t <= 360) || (t >= 1200 && t <= 1400)) {
+                } else if ((t >= 120 && t <= 360) || (t >= 1200 && t <= 1400) || (scIdx % 2 === 1 && t >= 950 && t <= 1120)) {
                   overlay.style.opacity = "1";
                 } else {
                   overlay.style.opacity = "0";
@@ -313,6 +365,10 @@ enum PrototypeFidelityValidator {
         let hasAgentRow2: Bool
         let agentRow2Text: String
         let hasIdleTray: Bool
+        let hasEmptyMatch: Bool
+        let hasEngineModelSeparator: Bool
+        let settledQFontSize: String
+        let hasMascotCanvas: Bool
         let hasFastCard: Bool
         let fastCardRadiusTL: String
         let hasStageFooter: Bool
@@ -342,11 +398,28 @@ enum PrototypeFidelityValidator {
             let durationMs: Double
             let expectsTypedQuery: Bool?
             let expectsProcessStage: Bool?
+            let expectsDeleteZeroFlash: Bool?
             let phases: [PhaseSpec]
             let keystrokes: [KeystrokeSpec]
         }
 
         let scenarios: [ScenarioSpec]
+    }
+
+    private struct SweepSummary: Decodable {
+        let sawScaleDrift: Bool
+        let maxTopDrift: Double
+        let intermediateHeightSamples: [Double]
+        let overlapFrameCount: Int
+        let sawOneCharEmptyMatch: Bool
+        let sawOneCharWrongHeight: Bool
+        let composeStartedFast: Bool
+        let hadDualActiveRoute: Bool
+        let canvasNonTransparentPixels: Int
+        let streamingLabelsSeen: Bool
+        let streamCharCounts: [Int]
+        let settledMetaText: String
+        let deleteReturnedIdle: Bool
     }
 
     private struct SeekProbeSnapshot: Decodable {
@@ -432,7 +505,11 @@ enum PrototypeFidelityValidator {
           const clipPill = document.querySelector(".kooro-clipboard-pill");
           const row2 = document.querySelector(".kooro-agent-row2");
           const idleTray = document.querySelector(".k-idle-tray");
+          const emptyMatch = document.querySelector(".k-empty-match");
+          const settledQ = document.querySelector(".k-settled-q");
+          const mascotCanvas = document.querySelector(".kooro-mascot-canvas");
           const fastCard = document.querySelector(".kooro-fast-card");
+          const menuTexts = row2 ? Array.from(row2.querySelectorAll(".k-menu-pill")).map(el => el.textContent || "").join("|") : "";
           const footer = document.querySelector(".kooro-stage-footer");
 
           const standins = [];
@@ -490,6 +567,10 @@ enum PrototypeFidelityValidator {
             hasAgentRow2: !!row2,
             agentRow2Text: row2 ? row2.textContent : "",
             hasIdleTray: !!idleTray,
+            hasEmptyMatch: !!emptyMatch,
+            hasEngineModelSeparator: menuTexts.includes(" · "),
+            settledQFontSize: settledQ ? getComputedStyle(settledQ).fontSize : "",
+            hasMascotCanvas: !!mascotCanvas,
             hasFastCard: !!fastCard,
             fastCardRadiusTL: fastCard ? getComputedStyle(fastCard).borderTopLeftRadius : "",
             hasStageFooter: !!footer,
@@ -585,8 +666,14 @@ enum PrototypeFidelityValidator {
         if dom.kbDeckCount > 0 {
             failures.append("[\(contextName)] Forbidden permanent bottom fake keyboard strip '.kb-deck' found; must use floating Keystroke-Pro overlay")
         }
+        if !dom.hasEngineModelSeparator && dom.hasAgentRow2 {
+            failures.append("[\(contextName)] G-16.F Row 2 engine pill must show 'Engine · Model' format (e.g. 'Antigravity · Gemini 4 Neon'), got missing ' · '")
+        }
+        if !dom.settledQFontSize.isEmpty && dom.settledQFontSize != "13px" {
+            failures.append("[\(contextName)] G-16.F .k-settled-q heading must be '13px' matching LauncherFastStageView (got '\(dom.settledQFontSize)')")
+        }
 
-        // Check C + G-16.D/E: Runtime window.__KOORO_FLOW__ 4-phase animation, heights, composer clear, & Keystroke-Pro fade audit
+        // Check C + G-16.D..I: Runtime window.__KOORO_FLOW__ 60fps sweep, heights, composer clear, routes, Canvas mascot, streaming & Keystroke-Pro fade audit
         let hasFlowAPI = try await evalBool(webView: webView, script: "Boolean(window.__KOORO_FLOW__ && typeof window.__KOORO_FLOW__.getSpec === 'function' && typeof window.__KOORO_FLOW__.seek === 'function')")
         guard hasFlowAPI else {
             failures.append("[\(contextName)] Missing deterministic timeline API window.__KOORO_FLOW__.getSpec()/seek()")
@@ -599,14 +686,225 @@ enum PrototypeFidelityValidator {
             failures.append("[\(contextName)] Expected >= 4 interactive flow scenarios, got \(spec.scenarios.count)")
         }
 
+        if dom.hasIdleTray && !dom.hasEmptyMatch {
+            failures.append("[\(contextName)] G-16.G Missing 1-char emptyAppMatchView container '.k-empty-match' ('未找到匹配应用') matching RootLauncherView")
+        }
+        if dom.hasIdleTray && !dom.hasMascotCanvas {
+            failures.append("[\(contextName)] G-16.I Launcher mascot must render live 60fps 3D superellipsoid on <canvas class='kooro-mascot-canvas'>")
+        }
+
         let requiredPhases = ["summon", "input", "process", "result"]
         var sawComboKeystroke = false
         var sawSingleKeystroke = false
+        var sawAnyTypedFlow = false
+        var sawOneCharEmptyMatchOverall = false
+        var sawStreamingOverall = false
+        var sawDeleteZeroFlashOverall = false
 
         for (scIdx, sc) in spec.scenarios.enumerated() {
             let phaseNames = sc.phases.map(\.name)
             for req in requiredPhases where !phaseNames.contains(req) {
                 failures.append("[\(contextName)] Scenario[\(scIdx)] '\(sc.id)' missing lifecycle phase '\(req)' (has \(phaseNames))")
+            }
+
+            if sc.expectsTypedQuery == true {
+                sawAnyTypedFlow = true
+            }
+            if sc.expectsDeleteZeroFlash == true {
+                sawDeleteZeroFlashOverall = true
+            }
+
+            // G-16.H: Process fast-answer flows must trigger either Tab (⇥) or Command+Return (⌘ + ↵), never auto-select 快答 without Tab
+            if sc.expectsTypedQuery == true, sc.expectsProcessStage == true {
+                let hasTab = sc.keystrokes.contains { $0.keycaps == ["⇥"] || $0.keycaps.contains("⇥") }
+                let hasCmdReturn = sc.keystrokes.contains { $0.keycaps.contains("⌘") && $0.keycaps.contains("↵") }
+                if !hasTab && !hasCmdReturn {
+                    failures.append("[\(contextName)] G-16.H Scenario[\(scIdx)] '\(sc.id)' fast answer must route via Tab (⇥ -> ↵) or Command+Return (⌘+↵), never auto-highlight 快答")
+                }
+            }
+
+            // Dense 60fps (16.67ms) frame sweep validating scale=1.0, topDrift=0px, no intermediate resize heights, no stage overlap, 1-char emptyMatch, Canvas mascot, & streaming
+            let sweepJSON = try await evalString(webView: webView, script: """
+            (() => {
+              const duration = \(sc.durationMs);
+              const dt = 16.6667;
+              let baselineTop = null;
+              let sawScaleDrift = false;
+              let maxTopDrift = 0;
+              const interHeights = [];
+              let overlapFrames = 0;
+              let sawOneCharEmpty = false;
+              let sawOneCharBadH = false;
+              let firstComposeChecked = false;
+              let composeStartedFast = false;
+              let hadDualActiveRoute = false;
+              let maxNonTransparent = 0;
+              let streamingSeen = false;
+              const streamLens = [];
+              let lastSettledMeta = "";
+              let sawComposePhase = false;
+              let returnedIdleAfterCompose = false;
+
+              const launcher = document.querySelector(".kooro-launcher");
+              const qEl = document.querySelector(".kooro-search-input");
+              const idleEl = document.querySelector(".k-idle-tray");
+              const emptyEl = document.querySelector(".k-empty-match");
+              const row2El = document.querySelector(".kooro-agent-row2");
+              const fastEl = document.querySelector(".k-fast-stage") || document.querySelector(".kooro-fast-card");
+              const rBg = document.querySelectorAll(".k-route-opt")[0];
+              const rFast = document.querySelectorAll(".k-route-opt")[1];
+              const cvs = document.querySelector(".kooro-mascot-canvas");
+
+              const vis = (el) => {
+                if (!el) return false;
+                let c = el;
+                while (c && c.nodeType === 1) {
+                  const st = getComputedStyle(c);
+                  if (st.display === "none" || Number(st.opacity) <= 0.1) return false;
+                  c = c.parentElement;
+                }
+                return true;
+              };
+
+              for (let t = 0; t <= duration; t += dt) {
+                window.__KOORO_FLOW__.seek(\(scIdx), t);
+                if (!launcher) continue;
+                const st = getComputedStyle(launcher);
+                const alpha = Number(st.opacity);
+                if (alpha > 0.05) {
+                  const tr = st.transform;
+                  if (tr && tr !== "none") {
+                    const m = tr.match(/matrix\\(([^)]+)\\)/);
+                    if (m) {
+                      const p = m[1].split(",").map(Number);
+                      if (Math.abs(p[0] - 1) > 0.01 || Math.abs(p[3] - 1) > 0.01) {
+                        sawScaleDrift = true;
+                      }
+                    }
+                  }
+                  const top = launcher.getBoundingClientRect().top;
+                  if (baselineTop === null) baselineTop = top;
+                  maxTopDrift = Math.max(maxTopDrift, Math.abs(top - baselineTop));
+
+                  const qTxt = qEl ? (qEl.textContent || "") : "";
+                  const idleVis = vis(idleEl);
+                  const emptyVis = vis(emptyEl);
+                  const row2Vis = vis(row2El);
+                  const fastVis = vis(fastEl);
+                  const procVis = vis(document.querySelector(".kooro-process-active"));
+                  const activeContainers = (idleVis ? 1 : 0) + (emptyVis ? 1 : 0) + (row2Vis ? 1 : 0) + ((fastVis || procVis) ? 1 : 0);
+                  if (activeContainers > 1) overlapFrames++;
+
+                  const h = launcher.offsetHeight;
+                  if (!fastVis && !procVis && \(dom.hasIdleTray ? "true" : "false")) {
+                    if (h > 106 && h < 364 && interHeights.length < 4) interHeights.push(h);
+                  }
+                  if (qTxt.length === 1 && emptyEl) {
+                    if (emptyVis && h >= 364 && h <= 372 && (emptyEl.textContent || "").includes("未找到匹配应用")) {
+                      sawOneCharEmpty = true;
+                    } else {
+                      sawOneCharBadH = true;
+                    }
+                  }
+                  if (row2Vis && qTxt.length >= 2) {
+                    sawComposePhase = true;
+                    if (!firstComposeChecked) {
+                      firstComposeChecked = true;
+                      if (rFast && rFast.classList.contains("active")) composeStartedFast = true;
+                    }
+                    if (rBg && rFast && rBg.classList.contains("active") && rFast.classList.contains("active")) {
+                      hadDualActiveRoute = true;
+                    }
+                  }
+                  if (sawComposePhase && qTxt.length === 0 && idleVis && h >= 364 && h <= 372) {
+                    returnedIdleAfterCompose = true;
+                  }
+                  const procEl = document.querySelector(".kooro-process-active");
+                  const procStreamEl = document.getElementById("procStream") || procEl;
+                  if (vis(procEl) && vis(procStreamEl)) {
+                    const txt = procStreamEl.textContent || "";
+                    if (txt.includes("正在流式生成")) {
+                      streamingSeen = true;
+                      const streamCard = document.getElementById("streamCard") || document.getElementById("streamBodyEl") || procStreamEl;
+                      streamLens.push((streamCard.textContent || "").length);
+                    }
+                  }
+                  const metaEl = document.querySelector(".k-settled-meta");
+                  if (vis(metaEl)) lastSettledMeta = (metaEl.textContent || "").trim();
+                  if (cvs && maxNonTransparent === 0) {
+                    const ctx = cvs.getContext("2d");
+                    if (ctx) {
+                      const d = ctx.getImageData(0, 0, cvs.width, cvs.height).data;
+                      let cnt = 0;
+                      for (let i = 3; i < d.length; i += 4) if (d[i] > 180) cnt++;
+                      maxNonTransparent = Math.max(maxNonTransparent, cnt);
+                    }
+                  }
+                }
+              }
+
+              return JSON.stringify({
+                sawScaleDrift,
+                maxTopDrift,
+                intermediateHeightSamples: interHeights,
+                overlapFrameCount: overlapFrames,
+                sawOneCharEmptyMatch: sawOneCharEmpty,
+                sawOneCharWrongHeight: sawOneCharBadH,
+                composeStartedFast,
+                hadDualActiveRoute,
+                canvasNonTransparentPixels: maxNonTransparent,
+                streamingLabelsSeen: streamingSeen,
+                streamCharCounts: streamLens,
+                settledMetaText: lastSettledMeta,
+                deleteReturnedIdle: returnedIdleAfterCompose
+              });
+            })()
+            """)
+            let sweep = try JSONDecoder().decode(SweepSummary.self, from: Data(sweepJSON.utf8))
+            if sweep.sawScaleDrift {
+                failures.append("[\(contextName)] G-16.F Scenario[\(scIdx)] '\(sc.id)' must not scale .kooro-launcher (found transform scale != 1.0)")
+            }
+            if sweep.maxTopDrift > 0.5 {
+                failures.append("[\(contextName)] G-16.G Scenario[\(scIdx)] '\(sc.id)' top edge drifted \(sweep.maxTopDrift)px during 60fps sweep (must be <= 0.5px)")
+            }
+            if !sweep.intermediateHeightSamples.isEmpty {
+                failures.append("[\(contextName)] G-16.G Scenario[\(scIdx)] '\(sc.id)' emitted intermediate resize heights \(sweep.intermediateHeightSamples) between 102px & 368px")
+            }
+            if sweep.overlapFrameCount > 0 {
+                failures.append("[\(contextName)] G-16.G Scenario[\(scIdx)] '\(sc.id)' had \(sweep.overlapFrameCount) frames with overlapping stage containers")
+            }
+            if sweep.sawOneCharWrongHeight {
+                failures.append("[\(contextName)] G-16.G Scenario[\(scIdx)] '\(sc.id)' 1-char typing frame must stay at 368px with '.k-empty-match' ('未找到匹配应用')")
+            }
+            if sweep.sawOneCharEmptyMatch {
+                sawOneCharEmptyMatchOverall = true
+            }
+            if sweep.composeStartedFast {
+                failures.append("[\(contextName)] G-16.H Scenario[\(scIdx)] '\(sc.id)' compose must default to '后台' active first, never '快答'")
+            }
+            if sweep.hadDualActiveRoute {
+                failures.append("[\(contextName)] G-16.H Scenario[\(scIdx)] '\(sc.id)' had both 后台 and 快答 active concurrently")
+            }
+            if dom.hasMascotCanvas && sc.expectsTypedQuery == true && sweep.canvasNonTransparentPixels < 150 {
+                failures.append("[\(contextName)] G-16.I Scenario[\(scIdx)] .kooro-mascot-canvas did not draw live titanium pixels (got \(sweep.canvasNonTransparentPixels))")
+            }
+            if sc.expectsProcessStage == true {
+                if sweep.streamingLabelsSeen {
+                    sawStreamingOverall = true
+                    let incStream = zip(sweep.streamCharCounts, sweep.streamCharCounts.dropFirst()).allSatisfy { $0 <= $1 }
+                    if Set(sweep.streamCharCounts).count < 3 || !incStream {
+                        failures.append("[\(contextName)] G-16.I Scenario[\(scIdx)] streaming phase must progressively grow output characters (\(sweep.streamCharCounts))")
+                    }
+                }
+                if !sweep.settledMetaText.isEmpty {
+                    let validMeta = (sweep.settledMetaText.contains("命中") && sweep.settledMetaText.contains("条本地记录")) || sweep.settledMetaText == "本地记忆库"
+                    if !validMeta {
+                        failures.append("[\(contextName)] G-16.F Scenario[\(scIdx)] settled meta subline must match Swift copy ('命中 X 条本地记录' / '本地记忆库'), got '\(sweep.settledMetaText)'")
+                    }
+                }
+            }
+            if sc.expectsDeleteZeroFlash == true && !sweep.deleteReturnedIdle {
+                failures.append("[\(contextName)] G-16.G Scenario[\(scIdx)] '\(sc.id)' delete-zero-flash scenario must return from 102px compose back to 368px idle tray")
             }
 
             if sc.expectsTypedQuery == true,
@@ -700,6 +998,15 @@ enum PrototypeFidelityValidator {
         }
         if !sawSingleKeystroke {
             failures.append("[\(contextName)] Expected >= 1 single-key press (keycaps == 1) displayed in Keystroke-Pro overlay")
+        }
+        if dom.hasIdleTray && sawAnyTypedFlow && !sawOneCharEmptyMatchOverall {
+            failures.append("[\(contextName)] G-16.G Typed Spotlight prototype must include 1-char emptyAppMatchView ('未找到匹配应用') at 368px before switching to 102px compose")
+        }
+        if dom.hasIdleTray && spec.scenarios.contains(where: { $0.expectsProcessStage == true }) && !sawStreamingOverall {
+            failures.append("[\(contextName)] G-16.I Process stage must include progressive streaming phase ('正在流式生成') matching LauncherFastStageView")
+        }
+        if dom.hasIdleTray && spec.scenarios.contains(where: { $0.expectsProcessStage == true }) && !sawDeleteZeroFlashOverall {
+            failures.append("[\(contextName)] G-16.G Interactive prototype must include a ⌘⌫ delete-zero-flash (102px -> 368px) verification scenario")
         }
 
         return failures

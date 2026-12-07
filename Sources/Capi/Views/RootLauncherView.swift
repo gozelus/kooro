@@ -66,7 +66,6 @@ struct RootLauncherView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .transition(CapiMotion.revealTransition(reduceMotion: reduceMotion))
                 } else {
                     Group {
                         switch model.launcherStageMode {
@@ -109,17 +108,8 @@ struct RootLauncherView: View {
                         }
                     }
                     .id(model.launcherStageMode)
-                    .transition(CapiMotion.stageTransition(reduceMotion: reduceMotion))
                 }
             }
-            .animation(
-                CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-                value: model.launcherStageMode
-            )
-            .animation(
-                CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-                value: model.quickNotePayload != nil
-            )
         }
         .padding(.vertical, 8.z(z))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

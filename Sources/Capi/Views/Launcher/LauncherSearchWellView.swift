@@ -89,7 +89,6 @@ struct LauncherSearchWellView: View {
                 if model.isAgentComposeIntent {
                     agentBar(resolvedSurface: resolvedSurface, increaseContrast: increaseContrast)
                         .padding(.top, 9.z(z))
-                        .transition(CapiMotion.revealTransition(reduceMotion: reduceMotion))
                 }
             }
             .padding(.horizontal, 18.z(z))
@@ -103,10 +102,6 @@ struct LauncherSearchWellView: View {
                     .padding(.horizontal, 14.z(z))
             }
         }
-        .animation(
-            CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-            value: model.isAgentComposeIntent
-        )
         .onChange(of: model.launcherAgentRoute) { _, newRoute in
             guard !model.isSnapshotMode else { return }
             switch newRoute {
@@ -177,10 +172,6 @@ struct LauncherSearchWellView: View {
                     onReturn: { cmd in model.handleReturn(commandModifier: cmd) },
                     onTab: { shift in model.handleTab(shiftPressed: shift) },
                     onEscape: { model.handleEscape() }
-                )
-                .animation(
-                    CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-                    value: activePlaceholder
                 )
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -296,22 +287,16 @@ struct LauncherSearchWellView: View {
                     .padding(.leading, 8.z(z))
                     .accessibilityLabel("打开剪贴板历史")
                     .capiKeyboardBinding("⇧⌘V")
-                    .transition(CapiMotion.popTransition(reduceMotion: reduceMotion))
 
                 case .send:
                     sendProminentButton(accessibilityLabel: "发送")
                         .padding(.top, 3.z(z))
                         .padding(.leading, 8.z(z))
-                        .transition(CapiMotion.popTransition(reduceMotion: reduceMotion))
 
                 case .none:
                     EmptyView()
                 }
             }
-            .animation(
-                CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
-                value: trailingWellAction
-            )
         }
         .animation(
             CapiMotion.emphasized(reduceMotion: reduceMotion, isSnapshot: model.isSnapshotMode),
