@@ -459,6 +459,7 @@ enum AltTabPrivateBridge {
 @MainActor
 enum WindowScreenRecordingAccess {
     private static var verifiedLiveGrant: Bool? = nil
+    private static var didPurgeStaleEntryThisLaunch = false
     private static var notifyToken: Int32 = NOTIFY_TOKEN_INVALID
     private static var tccChangeHandlers: [@MainActor () -> Void] = []
 
@@ -506,17 +507,32 @@ enum WindowScreenRecordingAccess {
         verifiedLiveGrant = granted
     }
 
-    /// Triggers the official macOS Screen Recording prompt cleanly.
-    /// When the user clicks "前往授权" while still ungranted, purges any stale ad-hoc CDHash ghost
-    /// row first (so System Settings never shows a lying blue toggle), prompts macOS, and opens the pane.
+    /// Raises ONLY the native macOS Screen Recording permission prompt (`“Kooro”想要录制此电脑的屏幕和音频`)
+    /// without yanking System Settings open uninvited or running `tccutil reset` behind the user's back.
+    static func triggerSystemPermissionPrompt() {
+        guard ProcessInfo.processInfo.environment["CAPI_DISABLE_SC_CAPTURE"] != "1" else { return }
+        guard !isGranted() else { return }
+        _ = CGRequestScreenCaptureAccess()
+        #if canImport(ScreenCaptureKit)
+        if #available(macOS 14.0, *) {
+            Task.detached(priority: .userInitiated) {
+                _ = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+            }
+        }
+        #endif
+    }
+
+    /// Explicit Settings-button action ("前往授权"): resets any stale ad-hoc CDHash row once,
+    /// prompts macOS, and opens Privacy → Screen Recording only when the user explicitly clicked the button.
     static func requestOrOpenSettings() {
         guard ProcessInfo.processInfo.environment["CAPI_DISABLE_SC_CAPTURE"] != "1" else { return }
         guard !isGranted() else { return }
-        if !PasteService.isRunningUnderAutomatedTest {
+        if !PasteService.isRunningUnderAutomatedTest && !didPurgeStaleEntryThisLaunch {
+            didPurgeStaleEntryThisLaunch = true
             runScreenCaptureTCCReset(bundleIdentifier: "com.capi.app")
             runScreenCaptureTCCReset(bundleIdentifier: "com.kooro.app")
         }
-        _ = CGRequestScreenCaptureAccess()
+        triggerSystemPermissionPrompt()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
         }
@@ -742,7 +758,7 @@ final class WindowThumbnailCache {
         prewarmTask?.cancel()
         let maxW = maxPixelWidth
         let maxH = maxPixelHeight
-        let targets = Array(dueIDs.prefix(4))
+        let targets = Array(dueIDs.prefix(12))
 
         prewarmTask = Task.detached(priority: .utility) { [weak self] in
             for (index, wid) in targets.enumerated() {
