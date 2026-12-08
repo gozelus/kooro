@@ -163,7 +163,7 @@ final class WindowSwitcherController {
 
     private func scheduleInitialThumbnailPrewarm() {
         guard !PasteService.isRunningUnderAutomatedTest,
-              WindowScreenRecordingAccess.isGranted() || WindowScreenRecordingAccess.hasTCCEntry()
+              WindowScreenRecordingAccess.isGranted()
         else {
             return
         }
