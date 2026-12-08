@@ -1668,11 +1668,15 @@ enum PrototypeFidelityValidator {
     }
 
     private static func resolveMascotRestingReferenceURL(filePath: String = #filePath) -> URL {
-        URL(fileURLWithPath: filePath)
+        let repoRoot = URL(fileURLWithPath: filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appendingPathComponent(".private/mascot_resting.png")
+        let privateRef = repoRoot.appendingPathComponent(".private/mascot_resting.png")
+        if FileManager.default.fileExists(atPath: privateRef.path) {
+            return privateRef
+        }
+        return repoRoot.appendingPathComponent("Assets/mascot_resting.png")
     }
 
     private static func loadRGBA72x72Pixels(from fileURL: URL) -> [UInt8]? {
