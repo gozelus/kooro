@@ -317,9 +317,17 @@ final class MascotController {
 
     private func applyStaticPose(now: TimeInterval) {
         switch behaviorContext.stage {
-        case .running, .fastLoading:
+        case .running:
             isThinkingPhase = true
             rig = .thinkingPreview
+        case .fastLoading:
+            isThinkingPhase = true
+            rig = MascotRig(
+                yaw: 0.24,
+                pitch: -0.06,
+                roll: -0.10,
+                eyeSquint: 0.26
+            )
         case .fastSettled, .recall, .idle:
             isThinkingPhase = false
             let isHappy = now < happyUntil || hoveringMascot
@@ -364,12 +372,27 @@ final class MascotController {
             }
 
         case .fastLoading:
+            // Grok Bot orbital 2.4s reasoning loop: memory-scan saccades -> concentrated synthesis focus
+            // Keep eyeSquint <= 0.28 so vertical capsule eyes remain crisp & recognizable (Gate G-22).
             thinkingNow = true
-            targetSquint = 0.52
-            if !inOverride {
-                targetYaw = 0.20
-                targetPitch = -0.06
-                targetRoll = -0.09
+            let phaseSec = now.truncatingRemainder(dividingBy: 2.4)
+            if !pointerActive && !inOverride {
+                if phaseSec < 1.44 {
+                    let scanSteps = [-0.22, 0.16, 0.32]
+                    let idx = min(scanSteps.count - 1, max(0, Int(phaseSec / 0.48)))
+                    let scanYaw = scanSteps[idx]
+                    targetYaw = scanYaw
+                    targetPitch = 0.08 + sin(now * 4.2) * 0.035
+                    targetRoll = scanYaw * 0.16
+                    targetSquint = 0.18
+                } else {
+                    targetYaw = 0.22
+                    targetPitch = -0.06 + sin(now * 4.2) * 0.025
+                    targetRoll = -0.10
+                    targetSquint = 0.26
+                }
+            } else {
+                targetSquint = 0.24
             }
 
         case .fastSettled, .recall:
@@ -416,11 +439,14 @@ final class MascotController {
         let targetWide = now < wideUntil ? 1.0 : 0.0
         rig.eyeWide += (targetWide - rig.eyeWide) * Self.clamp(dt * 14.0, 0.0, 1.0)
 
-        // Vertical hop physics + landing squash bounce
-        let hopSpringForce = -180.0 * rig.hopY - 17.0 * hopVy
+        // Vertical hop physics + landing squash bounce (gentle zero-gravity levitation during Grok fastLoading)
+        let targetHopY: Double = (behaviorContext.stage == .fastLoading && !inOverride && !pointerActive)
+            ? (-1.2 + sin(now * 3.6) * 0.95)
+            : 0.0
+        let hopSpringForce = -180.0 * (rig.hopY - targetHopY) - 17.0 * hopVy
         hopVy += hopSpringForce * dt
         rig.hopY += hopVy * dt
-        if rig.hopY > 0.4 {
+        if targetHopY == 0.0, rig.hopY > 0.4 {
             rig.hopY = 0.0
             if abs(hopVy) > 12.0 {
                 rig.squashY = 0.92
@@ -450,7 +476,7 @@ final class MascotController {
         }
 
         // Pause the display link as soon as the rig settles (zero idle CPU)
-        let hasActiveTimeline = (behaviorContext.stage == .running)
+        let hasActiveTimeline = (behaviorContext.stage == .running || behaviorContext.stage == .fastLoading)
             || pointerActive
             || inOverride
             || now < happyUntil

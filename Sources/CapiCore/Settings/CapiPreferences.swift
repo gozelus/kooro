@@ -86,6 +86,13 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
         return (clamped * 100_000.0).rounded() / 100_000.0
     }
 
+    public static let minWindowSwitcherDisplayDelayMs: Int = 0
+    public static let maxWindowSwitcherDisplayDelayMs: Int = 400
+
+    public static func clampWindowSwitcherDisplayDelayMs(_ raw: Int) -> Int {
+        min(maxWindowSwitcherDisplayDelayMs, max(minWindowSwitcherDisplayDelayMs, raw))
+    }
+
     public var launcherHotkey: HotkeyBinding
     public var clipboardHotkey: HotkeyBinding
     public var windowSnapHotkeys: [String: HotkeyBinding]
@@ -108,6 +115,10 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
     public var enableSmartAssistantFallback: Bool
     public var automaticallyChecksForUpdates: Bool
     public var automaticallyDownloadsUpdates: Bool
+    public var windowSwitcherEnabled: Bool
+    public var windowSwitcherSameAppBacktickEnabled: Bool
+    public var windowSwitcherTakesOverCmdTab: Bool
+    public var windowSwitcherDisplayDelayMs: Int
 
     public static let `default` = CapiPreferences()
 
@@ -156,7 +167,11 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
         automaticallyDownloadsUpdates: Bool = true,
         uiZoomScale: Double = 1.0,
         launcherNormalizedMidX: Double? = nil,
-        launcherNormalizedTopY: Double? = nil
+        launcherNormalizedTopY: Double? = nil,
+        windowSwitcherEnabled: Bool = true,
+        windowSwitcherSameAppBacktickEnabled: Bool = true,
+        windowSwitcherTakesOverCmdTab: Bool = false,
+        windowSwitcherDisplayDelayMs: Int = 0
     ) {
         self.launcherHotkey = launcherHotkey
         self.clipboardHotkey = clipboardHotkey
@@ -180,6 +195,10 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
         self.enableSmartAssistantFallback = enableSmartAssistantFallback
         self.automaticallyChecksForUpdates = automaticallyChecksForUpdates
         self.automaticallyDownloadsUpdates = automaticallyDownloadsUpdates
+        self.windowSwitcherEnabled = windowSwitcherEnabled
+        self.windowSwitcherSameAppBacktickEnabled = windowSwitcherSameAppBacktickEnabled
+        self.windowSwitcherTakesOverCmdTab = windowSwitcherTakesOverCmdTab
+        self.windowSwitcherDisplayDelayMs = Self.clampWindowSwitcherDisplayDelayMs(windowSwitcherDisplayDelayMs)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -205,6 +224,10 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
         case enableSmartAssistantFallback
         case automaticallyChecksForUpdates
         case automaticallyDownloadsUpdates
+        case windowSwitcherEnabled
+        case windowSwitcherSameAppBacktickEnabled
+        case windowSwitcherTakesOverCmdTab
+        case windowSwitcherDisplayDelayMs
     }
 
     /// Backward-compatible decoder supporting migration from `v0.1.0` preference payloads without losing user hotkeys.
@@ -276,6 +299,15 @@ public struct CapiPreferences: Codable, Equatable, Hashable, Sendable {
             ?? defaults.automaticallyChecksForUpdates
         self.automaticallyDownloadsUpdates = try container.decodeIfPresent(Bool.self, forKey: .automaticallyDownloadsUpdates)
             ?? defaults.automaticallyDownloadsUpdates
+        self.windowSwitcherEnabled = try container.decodeIfPresent(Bool.self, forKey: .windowSwitcherEnabled)
+            ?? defaults.windowSwitcherEnabled
+        self.windowSwitcherSameAppBacktickEnabled = try container.decodeIfPresent(Bool.self, forKey: .windowSwitcherSameAppBacktickEnabled)
+            ?? defaults.windowSwitcherSameAppBacktickEnabled
+        self.windowSwitcherTakesOverCmdTab = try container.decodeIfPresent(Bool.self, forKey: .windowSwitcherTakesOverCmdTab)
+            ?? defaults.windowSwitcherTakesOverCmdTab
+        let decodedWindowSwitcherDelay = try container.decodeIfPresent(Int.self, forKey: .windowSwitcherDisplayDelayMs)
+            ?? defaults.windowSwitcherDisplayDelayMs
+        self.windowSwitcherDisplayDelayMs = Self.clampWindowSwitcherDisplayDelayMs(decodedWindowSwitcherDelay)
     }
 
     /// Returns the configured global hotkey binding for a window-snapping action (`.disabled` if unbound).

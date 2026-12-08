@@ -208,6 +208,37 @@ struct SettingsView: View {
                     clipboardHotkeyRow
                 }
 
+                snapshotGroupedCard(title: "窗口切换与快速分屏") {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("启用窗口切换器（⌥Tab 全局 / ⌘` 同应用）")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(palette.textPrimary)
+                            Text("按住预览实时窗口，按 1/2/3/4/5/F/R/D 实时分配占屏，W/M/H/Q 管理窗口")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                        Spacer()
+                        snapshotSwitchPill(isOn: model.preferences.windowSwitcherEnabled)
+                    }
+                    Divider().overlay(palette.border)
+                    HStack {
+                        Text("⌘` 切换并预览当前应用全部窗口")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(palette.textPrimary)
+                        Spacer()
+                        snapshotSwitchPill(isOn: model.preferences.windowSwitcherSameAppBacktickEnabled)
+                    }
+                    Divider().overlay(palette.border)
+                    HStack {
+                        Text("接管 ⌘Tab 作为全局窗口级切换")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(palette.textPrimary)
+                        Spacer()
+                        snapshotSwitchPill(isOn: model.preferences.windowSwitcherTakesOverCmdTab)
+                    }
+                }
+
                 snapshotGroupedCard(title: "行为与系统权限") {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -270,6 +301,58 @@ struct SettingsView: View {
                             }
                         }
                         .capiSystemButton(isSnapshotMode: model.isSnapshotMode)
+                    }
+                }
+
+                Section("窗口切换与快速分屏") {
+                    Toggle(isOn: Binding(
+                        get: { model.preferences.windowSwitcherEnabled },
+                        set: { value in model.updatePreferences { $0.windowSwitcherEnabled = value } }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("启用窗口切换器（⌥Tab 全局 / ⌘` 同应用）")
+                            Text("按住预览实时窗口，按 1/2/3/4/5/F/R/D 实时分配占屏，W/M/H/Q 管理窗口")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    Toggle(isOn: Binding(
+                        get: { model.preferences.windowSwitcherSameAppBacktickEnabled },
+                        set: { value in model.updatePreferences { $0.windowSwitcherSameAppBacktickEnabled = value } }
+                    )) {
+                        Text("⌘` 切换并预览当前应用全部窗口")
+                    }
+                    .disabled(!model.preferences.windowSwitcherEnabled)
+
+                    Toggle(isOn: Binding(
+                        get: { model.preferences.windowSwitcherTakesOverCmdTab },
+                        set: { value in model.updatePreferences { $0.windowSwitcherTakesOverCmdTab = value } }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("接管 ⌘Tab 作为全局窗口级切换")
+                            Text("默认使用 ⌥Tab 保留系统原生 ⌘Tab 应用切换")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .disabled(!model.preferences.windowSwitcherEnabled)
+
+                    HStack(spacing: 10) {
+                        let screenRecordingGranted = WindowScreenRecordingAccess.isGranted()
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("屏幕录制权限（窗口实时缩略图）")
+                            Text(screenRecordingGranted ? "已授权，切换器实时显示窗口预览" : "未授权，请开启后查看窗口缩略图")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if !screenRecordingGranted {
+                            Button("前往授权") {
+                                WindowScreenRecordingAccess.requestOrOpenSettings()
+                            }
+                            .capiSystemButton(isSnapshotMode: model.isSnapshotMode)
+                        }
                     }
                 }
 

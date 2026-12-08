@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 
 /// Discovers installed macOS `.app` bundles and enriches them with localized names, alternate English/Chinese
@@ -11,6 +12,7 @@ public struct AppScanner: Sendable {
             URL(fileURLWithPath: "/Applications", isDirectory: true),
             URL(fileURLWithPath: "/System/Applications", isDirectory: true),
             URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true),
+            URL(fileURLWithPath: "/System/Cryptexes/App/System/Applications", isDirectory: true),
             homeApps
         ]
     }
@@ -84,13 +86,16 @@ public struct AppScanner: Sendable {
             }
         }
 
-        var seenKeys: Set<String> = []
-        var items: [LauncherItem] = []
-        items.reserveCapacity(discoveredURLs.count + BuiltInCommand.allCases.count)
+        var seenResolvedPaths: Set<String> = []
+        var candidates: [(item: LauncherItem, resolvedPath: String, standardizedURL: URL)] = []
+        candidates.reserveCapacity(discoveredURLs.count)
 
         for appURL in discoveredURLs {
             let standardized = appURL.standardizedFileURL
             let resolvedPath = standardized.resolvingSymlinksInPath().path
+            let resolvedKey = resolvedPath.lowercased()
+            guard seenResolvedPaths.insert(resolvedKey).inserted else { continue }
+
             guard let item = makeItem(
                 for: standardized,
                 runningBundleIDs: running.bundleIDs,
@@ -98,10 +103,61 @@ public struct AppScanner: Sendable {
             ) else {
                 continue
             }
+            candidates.append((item: item, resolvedPath: resolvedPath, standardizedURL: standardized))
+        }
 
-            let dedupKey = item.bundleIdentifier?.lowercased() ?? resolvedPath.lowercased()
-            if seenKeys.insert(dedupKey).inserted {
-                items.append(item)
+        // Preserve distinct side-by-side or forked apps that share an upstream CFBundleIdentifier
+        // (e.g. Devin.app retaining Windsurf's com.exafunction.windsurf), while skipping true
+        // duplicate copies with the same bundleIdentifier AND displayName.
+        var seenBundleIDNames: [String: Set<String>] = [:]
+        var kept: [(item: LauncherItem, resolvedPath: String, standardizedURL: URL)] = []
+        kept.reserveCapacity(candidates.count)
+        var keptCountByBundleID: [String: Int] = [:]
+
+        for entry in candidates {
+            if let bid = entry.item.bundleIdentifier?.lowercased(), !bid.isEmpty {
+                let normName = entry.item.displayName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if seenBundleIDNames[bid]?.contains(normName) == true {
+                    continue
+                }
+                seenBundleIDNames[bid, default: []].insert(normName)
+                keptCountByBundleID[bid, default: 0] += 1
+            }
+            kept.append(entry)
+        }
+
+        var usedIDs: Set<String> = []
+        var items: [LauncherItem] = []
+        items.reserveCapacity(kept.count + BuiltInCommand.allCases.count)
+
+        for entry in kept {
+            let baseItem = entry.item
+            let bidLower = baseItem.bundleIdentifier?.lowercased()
+            let sharesBundleID = bidLower.map { (keptCountByBundleID[$0] ?? 0) > 1 } ?? false
+            let needsUniqueID = !usedIDs.insert(baseItem.id).inserted
+
+            if sharesBundleID || needsUniqueID {
+                let finalID: String
+                if needsUniqueID {
+                    finalID = "\(baseItem.id)#\(entry.resolvedPath.lowercased())"
+                    usedIDs.insert(finalID)
+                } else {
+                    finalID = baseItem.id
+                }
+                let exactIsRunning = running.bundleURLs.contains(entry.standardizedURL)
+                items.append(
+                    LauncherItem(
+                        id: finalID,
+                        kind: baseItem.kind,
+                        displayName: baseItem.displayName,
+                        alternateNames: baseItem.alternateNames,
+                        pinyinIndex: baseItem.pinyinIndex,
+                        alternatePinyinIndices: baseItem.alternatePinyinIndices,
+                        isRunning: exactIsRunning
+                    )
+                )
+            } else {
+                items.append(baseItem)
             }
         }
 
@@ -111,6 +167,107 @@ public struct AppScanner: Sendable {
 
         return items.sorted { lhs, rhs in
             lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName) == .orderedAscending
+        }
+    }
+
+    /// Computes a fast sub-millisecond POSIX `stat` fingerprint across watched application directories,
+    /// discovered `.app` bundles, and their `Contents/Info.plist` files so new or completed installs trigger
+    /// a background re-scan even if directory events arrive while files are still copying.
+    public func directoryFingerprint() -> UInt64 {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        let fm = FileManager.default
+
+        func mix(_ value: UInt64) {
+            hash ^= value
+            hash &*= 1_099_511_628_211
+        }
+
+        func mixString(_ str: String) {
+            for byte in str.utf8 {
+                mix(UInt64(byte))
+            }
+            mix(0xff)
+        }
+
+        func mixStat(atPath path: String) {
+            mixString(path)
+            var st = Darwin.stat()
+            if Darwin.lstat(path, &st) == 0 {
+                mix(UInt64(bitPattern: Int64(st.st_mtimespec.tv_sec)))
+                mix(UInt64(bitPattern: Int64(st.st_mtimespec.tv_nsec)))
+                mix(UInt64(bitPattern: Int64(st.st_ctimespec.tv_sec)))
+                mix(UInt64(bitPattern: Int64(st.st_ctimespec.tv_nsec)))
+                mix(UInt64(bitPattern: st.st_size))
+            } else {
+                mix(0xdead_beef)
+            }
+        }
+
+        var bundleURLs: [URL] = []
+        for directory in searchDirectories.sorted(by: { $0.path < $1.path }) {
+            mixStat(atPath: directory.path)
+            collectAppBundlesForFingerprint(
+                in: directory,
+                depth: 0,
+                fileManager: fm,
+                mixStat: mixStat,
+                into: &bundleURLs
+            )
+        }
+
+        for appURL in additionalAppURLs.sorted(by: { $0.path < $1.path }) {
+            if fm.fileExists(atPath: appURL.path) {
+                bundleURLs.append(appURL)
+            }
+        }
+
+        let sortedBundles = bundleURLs
+            .map { $0.standardizedFileURL.path }
+            .sorted()
+        for bundlePath in sortedBundles {
+            mixStat(atPath: bundlePath)
+            mixStat(atPath: (bundlePath as NSString).appendingPathComponent("Contents/Info.plist"))
+        }
+
+        return hash
+    }
+
+    private func collectAppBundlesForFingerprint(
+        in directory: URL,
+        depth: Int,
+        fileManager fm: FileManager,
+        mixStat: (String) -> Void,
+        into results: inout [URL]
+    ) {
+        guard depth < maxRecursionDepth else { return }
+        guard let children = try? fm.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return
+        }
+
+        for child in children.sorted(by: { $0.path < $1.path }) {
+            let name = child.lastPathComponent
+            if name.hasPrefix(".") { continue }
+
+            if child.pathExtension.lowercased() == "app" {
+                results.append(child)
+                continue
+            }
+
+            let values = try? child.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+            if values?.isDirectory == true && values?.isPackage != true {
+                mixStat(child.path)
+                collectAppBundlesForFingerprint(
+                    in: child,
+                    depth: depth + 1,
+                    fileManager: fm,
+                    mixStat: mixStat,
+                    into: &results
+                )
+            }
         }
     }
 

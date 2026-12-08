@@ -1325,4 +1325,203 @@ final class UIUXPhilosophyGateTests: XCTestCase {
 
         return failures
     }
+
+    // MARK: - Gate G-21: Grok Bot Agent Loading & Apple macOS 26 Liquid Glass Morphing
+
+    func testGrokAgentLoadingAndAppleLiquidGlassMorphGate() throws {
+        let theme = try readSource("Sources/Capi/Theme/LauncherSurfaceTheme.swift")
+        let mascotController = try readSource("Sources/Capi/Views/Mascot/MascotController.swift")
+        let detailStage = try readSource("Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift")
+        let appModel = try readSource("Sources/Capi/State/CapiAppModel.swift")
+
+        let failures = Self.validateGrokLoadingAndLiquidGlassMorph(
+            themeSource: theme,
+            mascotControllerSource: mascotController,
+            detailStageSource: detailStage,
+            appModelSource: appModel
+        )
+        XCTAssertTrue(failures.isEmpty, "Gate G-21 failed:\n\(failures.joined(separator: "\n"))")
+    }
+
+    static func validateGrokLoadingAndLiquidGlassMorph(
+        themeSource: String,
+        mascotControllerSource: String,
+        detailStageSource: String,
+        appModelSource: String
+    ) -> [String] {
+        var failures: [String] = []
+
+        let themeClean = stripSwiftCommentsPreservingLines(themeSource)
+        for req in ["GlassEffectContainer(", ".glassEffectID(", ".glassEffectTransition("] {
+            if !themeClean.contains(req) {
+                failures.append("Gate G-21: LauncherSurfaceTheme must use native macOS 26 Liquid Glass morph API '\(req)'")
+            }
+        }
+
+        let mascotClean = stripSwiftCommentsPreservingLines(mascotControllerSource)
+        if let activeRange = mascotClean.range(of: "let hasActiveTimeline"),
+           let checkRange = mascotClean.range(of: "if !hasActiveTimeline", range: activeRange.upperBound..<mascotClean.endIndex)
+        {
+            let slice = String(mascotClean[activeRange.lowerBound..<checkRange.lowerBound])
+            if !slice.contains("behaviorContext.stage == .fastLoading") {
+                failures.append("Gate G-21: MascotController hasActiveTimeline must keep .fastLoading stage animating continuously until answer settles")
+            }
+        } else {
+            failures.append("Gate G-21: Unable to locate hasActiveTimeline in MascotController.swift")
+        }
+
+        let detailClean = stripSwiftCommentsPreservingLines(detailStageSource)
+        if !detailClean.contains("struct FastGrokLoadingPulseView") {
+            failures.append("Gate G-21: LauncherStageDetailViews must define FastGrokLoadingPulseView (4-node Grok wave pill)")
+        }
+        if !detailClean.contains("FastThreadIntrinsicHeightKey") || detailClean.contains("let shouldHugCompact = model.fastConversationHistory.isEmpty") {
+            failures.append("Gate G-21: LauncherFastStageView must measure intrinsic thread height dynamically across multi-turn follow-ups via FastThreadIntrinsicHeightKey")
+        }
+        if let preRange = detailClean.range(of: "isPreTokenBeat {"),
+           let elseRange = detailClean.range(of: "} else {", range: preRange.upperBound..<detailClean.endIndex)
+        {
+            let preBody = String(detailClean[preRange.upperBound..<elseRange.lowerBound])
+            if !preBody.contains("FastGrokLoadingPulseView(") || preBody.contains("FastStreamCaretView(") {
+                failures.append("Gate G-21: isPreTokenBeat must render FastGrokLoadingPulseView instead of a bare vertical stick caret")
+            }
+        } else {
+            failures.append("Gate G-21: Unable to locate isPreTokenBeat branch in LauncherStageDetailViews.swift")
+        }
+
+        let modelClean = stripSwiftCommentsPreservingLines(appModelSource)
+        if !modelClean.contains("var fastTurnGeneration") {
+            failures.append("Gate G-21: CapiAppModel must expose fastTurnGeneration for CapiMotion Liquid Glass turn transitions")
+        }
+        if !modelClean.contains("!wasAlreadyInFastStage") {
+            failures.append("Gate G-21: CapiAppModel.answerInlineInLauncher must preserve measuredLauncherStageHeight across continuous follow-up turns")
+        }
+
+        return failures
+    }
+
+    // MARK: - Gate G-22: Optical Liquid Glass Standard (`liquidglassdesign.com`) & 1:1 Mascot Parity
+
+    func testLiquidGlassOpticalStandardAndMascotParityGate() throws {
+        let higDoc = try readSource("Sources/Capi/Theme/LIQUID_GLASS_HIG_STANDARD.md")
+        let detailStage = try readSource("Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift")
+        let mascotController = try readSource("Sources/Capi/Views/Mascot/MascotController.swift")
+
+        let failures = Self.validateOpticalLiquidGlassStandardAndMascotParity(
+            higDoc: higDoc,
+            detailStageSource: detailStage,
+            mascotControllerSource: mascotController
+        )
+        XCTAssertTrue(failures.isEmpty, "Gate G-22 failed:\n\(failures.joined(separator: "\n"))")
+    }
+
+    static func validateOpticalLiquidGlassStandardAndMascotParity(
+        higDoc: String,
+        detailStageSource: String,
+        mascotControllerSource: String
+    ) -> [String] {
+        var failures: [String] = []
+
+        for req in ["liquidglassdesign.com", "G-22", "refract(", "sdSuperellipse"] {
+            if !higDoc.contains(req) {
+                failures.append("Gate G-22: LIQUID_GLASS_HIG_STANDARD.md must document optical standard token '\(req)'")
+            }
+        }
+
+        let detailClean = stripSwiftCommentsPreservingLines(detailStageSource)
+        if let start = detailClean.range(of: "struct FastStageMascotAvatarView")?.lowerBound,
+           let end = detailClean.range(of: "private struct FastGrokLoadingPulseView", range: start..<detailClean.endIndex)?.lowerBound
+        {
+            let slice = String(detailClean[start..<end])
+            if slice.contains("Circle(") || slice.contains("strokeBorder") {
+                failures.append("Gate G-22: FastStageMascotAvatarView must render bare TitaniumMascotView without a blue Circle() halo")
+            }
+        } else {
+            failures.append("Gate G-22: Unable to locate FastStageMascotAvatarView in LauncherStageDetailViews.swift")
+        }
+
+        let mascotClean = stripSwiftCommentsPreservingLines(mascotControllerSource)
+        if let flStart = mascotClean.range(of: "case .fastLoading:")?.lowerBound,
+           let flEnd = mascotClean.range(of: "case .fastSettled", range: flStart..<mascotClean.endIndex)?.lowerBound
+        {
+            let flSlice = String(mascotClean[flStart..<flEnd])
+            if let regex = try? NSRegularExpression(pattern: #"targetSquint\s*=\s*([0-9]*\.?[0-9]+)"#) {
+                let ns = flSlice as NSString
+                for match in regex.matches(in: flSlice, range: NSRange(location: 0, length: ns.length)) {
+                    let val = Double(ns.substring(with: match.range(at: 1))) ?? 0
+                    if val >= 0.40 {
+                        failures.append("Gate G-22: MascotController .fastLoading targetSquint=\(val) >= 0.40 crushes pill eyes; keep <= 0.35")
+                    }
+                }
+            }
+        } else {
+            failures.append("Gate G-22: Unable to locate case .fastLoading in MascotController.swift")
+        }
+
+        return failures
+    }
+
+    // MARK: - Gate G-24: Live App Directory Discovery & Forked Bundle-ID Resilience
+
+    func testGateG24_LiveAppDirectoryMonitoringSummonRescanAndForkBundleIDPreservation() throws {
+        let modelSrc = try readSource("Sources/Capi/State/CapiAppModel.swift")
+        let scannerSrc = try readSource("Sources/CapiCore/Apps/AppScanner.swift")
+        let watcherSrc = try readSource("Sources/CapiCore/Apps/AppDirectoryWatcher.swift")
+        let actionSrc = try readSource("Sources/Capi/System/AppActionService.swift")
+
+        let failures = Self.validateLiveAppDiscoveryContract(
+            modelSource: modelSrc,
+            scannerSource: scannerSrc,
+            watcherSource: watcherSrc,
+            actionServiceSource: actionSrc
+        )
+        XCTAssertTrue(failures.isEmpty, "Gate G-24 failed:\n\(failures.joined(separator: "\n"))")
+    }
+
+    static func validateLiveAppDiscoveryContract(
+        modelSource: String,
+        scannerSource: String,
+        watcherSource: String,
+        actionServiceSource: String
+    ) -> [String] {
+        var failures: [String] = []
+        let modelClean = stripSwiftCommentsPreservingLines(modelSource)
+        let scannerClean = stripSwiftCommentsPreservingLines(scannerSource)
+        let watcherClean = stripSwiftCommentsPreservingLines(watcherSource)
+        let actionClean = stripSwiftCommentsPreservingLines(actionServiceSource)
+
+        for req in [
+            "AppDirectoryWatcher",
+            "rescanApplicationsIfChangedAsync",
+            "directoryFingerprint()",
+            "bundleIDCounts",
+            "activationPolicy == .regular"
+        ] {
+            if !modelClean.contains(req) {
+                failures.append("Gate G-24: CapiAppModel.swift missing live app discovery contract '\(req)'")
+            }
+        }
+        for req in [
+            "func directoryFingerprint()",
+            "seenResolvedPaths",
+            "seenBundleIDNames",
+            "/System/Cryptexes/App/System/Applications"
+        ] {
+            if !scannerClean.contains(req) {
+                failures.append("Gate G-24: AppScanner.swift missing requirement '\(req)'")
+            }
+        }
+        if scannerClean.contains("item.bundleIdentifier?.lowercased() ?? resolvedPath.lowercased()") {
+            failures.append("Gate G-24: AppScanner.swift must not drop distinct apps sharing CFBundleIdentifier")
+        }
+        if !watcherClean.contains("O_EVTONLY") || !watcherClean.contains("makeFileSystemObjectSource") {
+            failures.append("Gate G-24: AppDirectoryWatcher.swift must use kernel O_EVTONLY DispatchSource instead of polling")
+        }
+        if let firstURL = actionClean.range(of: "bundleURL?.standardizedFileURL == url")?.lowerBound,
+           let firstBID = actionClean.range(of: "bundleIdentifier == bundleID")?.lowerBound,
+           firstBID < firstURL
+        {
+            failures.append("Gate G-24: AppActionService.findRunningApplication must prioritize exact bundleURL over bundleIdentifier")
+        }
+        return failures
+    }
 }

@@ -313,6 +313,7 @@ struct LauncherSearchWellView: View {
                     sendProminentButton(accessibilityLabel: "发送")
                         .padding(.top, (isFastFollowUpComposer ? 2 : 3).z(z))
                         .padding(.leading, 8.z(z))
+                        .transition(CapiMotion.popTransition(reduceMotion: reduceMotion, scale: 0.88))
 
                 case .none:
                     EmptyView()

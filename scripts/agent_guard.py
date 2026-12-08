@@ -694,6 +694,59 @@ def audit_swift_file(rel_path: str, content: str) -> list[str]:
         if "wasAgentIntent && trimmed.count >= 8" in stripped:
             v.append("[AG-MOTION-12] CapiAppModel must preserve active compose across CJK backspaces instead of dropping at count < 8.")
 
+    # AG-LIQ-21: Apple macOS 26 GlassEffectContainer morphing & Grok Bot active fastLoading state
+    if rel_path == "Sources/Capi/Theme/LauncherSurfaceTheme.swift":
+        for req in ("GlassEffectContainer(", ".glassEffectID(", ".glassEffectTransition("):
+            if req not in stripped:
+                v.append(f"[AG-LIQ-21] LauncherSurfaceTheme.swift missing native macOS 26 Liquid Glass morph API '{req}'.")
+
+    if rel_path == "Sources/Capi/Views/Mascot/MascotController.swift":
+        m_tl = re.search(r"let hasActiveTimeline\s*=.*?if !hasActiveTimeline", stripped, re.DOTALL)
+        if not m_tl or "behaviorContext.stage == .fastLoading" not in m_tl.group(0):
+            v.append("[AG-LIQ-21] MascotController.swift must keep behaviorContext.stage == .fastLoading active in hasActiveTimeline (no frozen loading mascot).")
+
+    if rel_path == "Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift":
+        for req in ("FastGrokLoadingPulseView", "FastThreadIntrinsicHeightKey"):
+            if req not in stripped:
+                v.append(f"[AG-LIQ-21] LauncherStageDetailViews.swift missing Grok loading/hugging component '{req}'.")
+        m_avatar = re.search(r"struct FastStageMascotAvatarView.*?(?=private struct FastGrokLoadingPulseView)", stripped, re.DOTALL)
+        if m_avatar and ("Circle(" in m_avatar.group(0) or "k-mascot-halo" in m_avatar.group(0)):
+            v.append("[AG-LIQ-22] FastStageMascotAvatarView must render bare TitaniumMascotView without a blue Circle() halo.")
+
+    if rel_path == "Sources/Capi/Views/Mascot/MascotController.swift":
+        m_fl = re.search(r"case\s+\.fastLoading:.*?case\s+\.fastSettled", stripped, re.DOTALL)
+        if m_fl:
+            for sq_m in re.finditer(r"targetSquint\s*=\s*([0-9]*\.?[0-9]+)", m_fl.group(0)):
+                if float(sq_m.group(1)) >= 0.40:
+                    v.append(f"[AG-LIQ-22] MascotController .fastLoading targetSquint={sq_m.group(1)} >= 0.40 squashes pill eyes; keep <= 0.35.")
+
+    # AG-APP-24: Live application directory discovery & fork/shared CFBundleIdentifier resilience
+    if rel_path == "Sources/Capi/State/CapiAppModel.swift":
+        for req in ("AppDirectoryWatcher", "rescanApplicationsIfChangedAsync", "directoryFingerprint()"):
+            if req not in stripped:
+                v.append(f"[AG-APP-24] CapiAppModel.swift missing live app discovery requirement '{req}'.")
+
+    if rel_path == "Sources/CapiCore/Apps/AppScanner.swift":
+        for req in ("func directoryFingerprint()", "seenResolvedPaths", "seenBundleIDNames"):
+            if req not in stripped:
+                v.append(f"[AG-APP-24] AppScanner.swift missing fingerprint/fork-safe dedup requirement '{req}'.")
+        if "item.bundleIdentifier?.lowercased() ?? resolvedPath.lowercased()" in stripped:
+            v.append("[AG-APP-24] AppScanner.swift must not drop distinct apps sharing CFBundleIdentifier (e.g. Devin.app vs Windsurf).")
+
+    # AG-PERM-25: Permission-First Policy (ask user directly via official macOS prompts; forbid lossy permission-bypass fallbacks)
+    if rel_path == "Sources/Capi/System/WindowSwitcherEventTap.swift":
+        for bad in ("RegisterEventHotKey", "installCarbonFallback", "Carbon.HIToolbox"):
+            if bad in stripped:
+                v.append(f"[AG-PERM-25] WindowSwitcherEventTap.swift must not use lossy permission-bypass fallback '{bad}'; request Accessibility directly and use CGEventTap.")
+        for req in ("CGEvent.tapCreate", ".cghidEventTap"):
+            if req not in stripped:
+                v.append(f"[AG-PERM-25] WindowSwitcherEventTap.swift missing required HID CGEventTap token '{req}'.")
+
+    if rel_path == "Sources/Capi/System/WindowSwitcherController.swift":
+        for req in ("requestAccessibilityPermission", "CGRequestScreenCaptureAccess"):
+            if req not in stripped:
+                v.append(f"[AG-PERM-25] WindowSwitcherController.swift must directly request missing permissions via '{req}' instead of silently degrading.")
+
     return v
 
 
@@ -812,6 +865,99 @@ def audit_html_file(rel_path: str, content: str) -> list[str]:
         if meta_slop in content:
             v.append(f"[AG-HTML-13] Forbidden self-explanatory UI / meta-pitch pattern '{meta_slop}' in {rel_path}.")
 
+    # AG-HTML-14: Gate G-21 Apple Liquid Glass WebGL optical lens & Grok Bot neural loader
+    if launcher_css:
+        bg_rgba = re.search(r"background\s*:\s*rgba\([^,]+,[^,]+,[^,]+,\s*([0-9]*\.?[0-9]+)\s*\)", launcher_css.group(1))
+        if bg_rgba:
+            alpha = float(bg_rgba.group(1))
+            if alpha >= 0.85:
+                v.append(
+                    f"[AG-HTML-14] {rel_path} .kooro-launcher background alpha {alpha:.2f} >= 0.85 destroys optical Liquid Glass translucency; use 0.42..0.82."
+                )
+    if re.search(r"expectsProcessStage\s*:\s*true", content):
+        missing_14 = [tok for tok in ("k-grok-loader", "k-grok-node", "kooro-liquid-glass-canvas") if tok not in content]
+        if missing_14:
+            v.append(f"[AG-HTML-14] {rel_path} missing Grok Bot loading / Apple Liquid Glass WebGL tokens {missing_14}.")
+
+    # AG-HTML-15: Gate G-22 Optical Liquid Glass (Snell/dispersion/Gaussian/Fresnel), zero broken SVG-in-backdrop-filter & purple wash, 1:1 MascotRenderer & parity
+    for bad_opt in (
+        "backdrop-filter: url(#",
+        "backdrop-filter:url(#",
+        "<feTurbulence",
+        "#7B61FF",
+        "#8B68FF",
+        "#9D70FF",
+        "rgba(164, 114, 248",
+        "rgba(144, 112, 255",
+        "k-mascot-halo",
+        "rgba(255, 255, 255, 0.46)",
+        "const fov =",
+    ):
+        if bad_opt in content:
+            v.append(f"[AG-HTML-15] {rel_path} contains forbidden fake glass/purple/mascot token '{bad_opt}'.")
+
+    if re.search(r"expectsProcessStage\s*:\s*true", content):
+        missing_15 = [
+            tok
+            for tok in (
+                "kooro-liquid-glass-canvas",
+                "refract(",
+                "sdSuperellipse",
+                "etaR",
+                "etaG",
+                "etaB",
+                "fresnel",
+                "__KOORO_GLASS_DIAG__",
+                "rgba(28, 30, 28, 0.22)",
+                "superPoint",
+                "剪贴板历史",
+            )
+            if tok not in content
+        ]
+        if missing_15:
+            v.append(f"[AG-HTML-15] {rel_path} missing WebGL Liquid Glass shader or 1:1 Mascot/Idle parity tokens {missing_15}.")
+
+    # AG-HTML-16: Gate G-23 non-gameable anatomy & anti-slop pre-write interlocks
+    if re.search(r"expectsProcessStage\s*:\s*true", content):
+        missing_16 = [tok for tok in ("k-route-track", "k-turn-sparkle", "<kbd") if tok not in content]
+        if missing_16:
+            v.append(f"[AG-HTML-16] {rel_path} missing 1:1 native anatomy tokens {missing_16} (single route track, historical turn sparkle, discrete <kbd> keycaps).")
+        active_route_css = re.search(r"\.k-route-opt\.active\s*\{([^}]*)\}", content)
+        if active_route_css and re.search(r"(?:#007aff|#0a84ff|0,\s*122,\s*255|10,\s*132,\s*255)", active_route_css.group(1), re.IGNORECASE):
+            v.append(f"[AG-HTML-16] {rel_path} .k-route-opt.active must use neutral pillActiveBg (never blue; keep blue solely on .k-send-circle).")
+        if re.search(r"""<input\b[^>]*type=["']range["']""", content) and not re.search(r"(?:-webkit-)?appearance\s*:\s*none", content):
+            v.append(f"[AG-HTML-16] {rel_path} raw <input type='range'> without custom appearance:none styling is forbidden.")
+        footer_block = re.search(r'class=["\'][^"\']*kooro-stage-footer[^"\']*["\'][^>]*>(.*?)</div>', content, re.DOTALL)
+        if footer_block and "⌥↵" in footer_block.group(1):
+            v.append(f"[AG-HTML-16] {rel_path} .kooro-stage-footer uses wrong '⌥↵' shortcut; real LauncherFastStageFooterView uses '⌘↵ 转后台'.")
+
+    # AG-HTML-17: Gate G-25 single-layer L1 WebGL glass, 1:1 emptyAppMatch card, isotropic DPR resize, and stage-first ordering
+    if "kooro-liquid-glass-canvas" in content and re.search(r"expectsProcessStage\s*:\s*true", content):
+        if launcher_css:
+            lbody = launcher_css.group(1)
+            bg_m = re.search(r"background\s*:\s*rgba\([^,]+,[^,]+,[^,]+,\s*([0-9]*\.?[0-9]+)\s*\)", lbody)
+            if bg_m and float(bg_m.group(1)) > 0.05:
+                v.append(f"[AG-HTML-17] {rel_path} .kooro-launcher stacks CSS background alpha {bg_m.group(1)} over WebGL glass; use transparent single-sheet L1 glass.")
+            if re.search(r"(?:^|;|\s)border\s*:\s*[1-9]\d*(?:\.\d+)?px", lbody):
+                v.append(f"[AG-HTML-17] {rel_path} .kooro-launcher stacks CSS border over WebGL rim; let WebGL Fresnel render the sole specular rim.")
+        missing_17 = [tok for tok in ("k-empty-card", "ResizeObserver") if tok not in content]
+        if missing_17:
+            v.append(f"[AG-HTML-17] {rel_path} missing G-25 1:1 fidelity markers {missing_17} (top-aligned emptyAppMatch card & isotropic DPR resize).")
+        pos_ctrl = content.find('<div class="proto-controls"')
+        pos_stage = content.find('<div class="proto-stage"')
+        if pos_ctrl != -1 and pos_stage != -1 and pos_ctrl < pos_stage:
+            v.append(f"[AG-HTML-17] {rel_path} places .proto-controls before .proto-stage; hero spotlight stage must lead at top with sleek controls below.")
+
+        # AG-HTML-18: Gate G-26 sigma~=14px half-res Liquid Glass optical transmittance (ban quarter-res 85px over-blur & chroma desaturation)
+        if re.search(r"target[WH]\s*>>\s*2", content):
+            v.append(f"[AG-HTML-18] {rel_path} uses quarter-resolution '>> 2' blur FBOs that crush background shapes into sigma=85px flat gray soup; use half-res '>> 1' with sigma~=14px.")
+        desat_m = re.search(r"mix\s*\(\s*vec3\s*\(\s*luma(?:Val)?\s*\)\s*,\s*lensRGB\s*,\s*([0-9]*\.?[0-9]+)\s*\)", content)
+        if desat_m and float(desat_m.group(1)) < 0.75:
+            v.append(f"[AG-HTML-18] {rel_path} heavily desaturates frosted glass (mix factor {desat_m.group(1)} < 0.75), turning colored windows flat gray.")
+        tint_m = re.search(r"mix\s*\([^,]+,\s*obsidianTint\s*,\s*([0-9]*\.?[0-9]+)\s*\)", content)
+        if tint_m and float(tint_m.group(1)) >= 0.50:
+            v.append(f"[AG-HTML-18] {rel_path} over-mixes opaque obsidianTint ({tint_m.group(1)} >= 0.50), hiding desktop translucency.")
+
     if "notch-island" in content or "dynamic-island" in content:
         if "#000000" not in content:
             v.append(f"[AG-DI-8] Dynamic Island in {rel_path} must fuse with pure #000000 black.")
@@ -838,9 +984,11 @@ def audit_doc_or_script_file(rel_path: str, content: str) -> list[str]:
     v: list[str] = []
 
     if rel_path == "scripts/build_kooro.sh":
-        for req in ("Kooro.app", "com.kooro.app", "0xEC", "0xD1", "0x9B", "0x16", "setLineDash", "OLD_CDHASH", "NEW_CDHASH", "tccutil reset Accessibility com.kooro.app", "lsregister -u"):
+        for req in ("Kooro.app", "com.kooro.app", "0xEC", "0xD1", "0x9B", "0x16", "setLineDash", "OLD_CDHASH", "NEW_CDHASH", "tccutil reset Accessibility com.kooro.app", "lsregister -u", "open -g /Applications/Kooro.app"):
             if req not in content:
                 v.append(f"[AG-BRAND-1 / AG-TCC-MENU-7] scripts/build_kooro.sh missing required safeguard '{req}'.")
+        if re.search(r"\bopen\s+/Applications/Kooro\.app\b", content):
+            v.append("[AG-FOCUS-23] scripts/build_kooro.sh must use 'open -g /Applications/Kooro.app' so app launch never steals foreground focus.")
 
     if rel_path in (".github/workflows/ci.yml", "README.md", "CONTRIBUTING.md"):
         if "Capi.app" in content:
@@ -854,6 +1002,11 @@ def audit_doc_or_script_file(rel_path: str, content: str) -> list[str]:
         for req in ("build_kooro.sh", "--smoke-test", "--verify-uiux-gates", "agent_guard.py"):
             if req not in content:
                 v.append(f"[AG-BRAND-1] .github/workflows/ci.yml missing required gate '{req}'.")
+
+    if rel_path == "Sources/Capi/Theme/LIQUID_GLASS_HIG_STANDARD.md":
+        for req in ("liquidglassdesign.com", "G-22", "G-23", "refract("):
+            if req not in content:
+                v.append(f"[AG-LIQ-22] LIQUID_GLASS_HIG_STANDARD.md missing optical Liquid Glass Gate G-22/G-23 token '{req}'.")
 
     if rel_path in ("AGENTS.md", "Sources/Capi/Theme/LIQUID_GLASS_HIG_STANDARD.md", "README.md", "CLAUDE.md"):
         if "⌘⌘" not in content:
@@ -887,10 +1040,14 @@ def audit_workspace(root: Path) -> list[str]:
         "Sources/Capi/App/AppDelegate.swift",
         "Sources/Capi/State/CapiAppModel.swift",
         "Sources/Capi/System/PasteService.swift",
+        "Sources/Capi/System/WindowSwitcherEventTap.swift",
+        "Sources/Capi/System/WindowSwitcherController.swift",
         "Sources/Capi/Views/CapiPanelRootView.swift",
         "Sources/Capi/Views/RootLauncherView.swift",
         "Sources/Capi/Views/Launcher/LauncherSearchWellView.swift",
         "Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift",
+        "Sources/CapiCore/Apps/AppScanner.swift",
+        "Sources/CapiCore/Apps/AppDirectoryWatcher.swift",
         "Sources/CapiCore/Settings/HotkeyBinding.swift",
         "Sources/CapiCore/Settings/CapiPreferences.swift",
         "scripts/build_kooro.sh",
@@ -1131,11 +1288,11 @@ def check_pre_tool_use(tool_name: str, args: dict[str, Any], root: Path, cwd_str
                     f"KOORO GATE G-16 BLOCKED {tool_name} on {rel_html}:\n"
                     + "\n".join(f"- {item}" for item in html_violations[:12])
                 )
-            if is_html_render and not has_valid_prototype_stamp(html_path):
+            if (is_html_render or is_html_preview) and not has_valid_prototype_stamp(html_path):
                 ok, detail = run_verify_prototype_html(html_path, root)
                 if not ok:
                     return (
-                        f"KOORO GATE G-16 BLOCKED html_render — WKWebView 1:1 token/geometry/flow verification failed on {rel_html}:\n"
+                        f"KOORO GATE G-16/G-23 BLOCKED {tool_name} — WKWebView 1:1 token/geometry/optical verification failed on {rel_html}:\n"
                         f"{detail}"
                     )
 
@@ -1165,6 +1322,19 @@ def check_pre_tool_use(tool_name: str, args: dict[str, Any], root: Path, cwd_str
                 cmd,
             ):
                 return "KOORO HARD GATE BLOCKED shell mutation targeting locked MascotRenderer.swift (Plan 0)."
+            if not os.environ.get("CI") and not os.environ.get("GITHUB_ACTIONS") and "KOORO_ALLOW_GUI_FOCUS=1" not in cmd:
+                if (
+                    re.search(r"verify_kooro\.sh", cmd)
+                    or re.search(r"--verify-uiux-gates", cmd)
+                    or re.search(r"--verify-live-panel", cmd)
+                    or re.search(r"build_kooro\.sh[^\n;|&]*--install", cmd)
+                    or re.search(r"\bopen\s+(?!-g\b)[^\n;|&]*Kooro\.app", cmd)
+                ):
+                    return (
+                        "KOORO GATE [AG-FOCUS-23] BLOCKED focus-stealing GUI command on user desktop; "
+                        "use headless verify_prototype_html.sh or 'swift test -Xswiftc -warnings-as-errors' instead "
+                        "(pass KOORO_ALLOW_GUI_FOCUS=1 only when user explicitly requests live GUI/install verification)."
+                    )
 
     return None
 
@@ -1332,6 +1502,8 @@ def handle_git_pre_commit() -> int:
 
 def _run_hook_subprocess(args: list[str], payload: dict[str, Any], env_root: Path) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
+    env.pop("CI", None)
+    env.pop("GITHUB_ACTIONS", None)
     env["KOORO_GUARD_ROOT"] = str(env_root)
     return subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), *args],
@@ -1646,12 +1818,12 @@ def run_self_test() -> int:
           --capi-radius-icon-tile: 6px; --capi-radius-keycap: 5px;
           --capi-search-font-size: 15.5px; --capi-panel-opaque: #252927; --capi-ink: #F5F7F6;
         }
-        .kooro-launcher { width: 560px; background: rgba(19, 22, 25, 0.90); border: 1px solid rgba(255,255,255,0.18); backdrop-filter: blur(28px); transform: translateX(-50%) scale(0.97); }
+        .kooro-launcher { width: 560px; background: rgba(16, 20, 28, 0.58); border: 1px solid rgba(255,255,255,0.18); backdrop-filter: blur(28px); transform: translateX(-50%) scale(0.97); }
         .kooro-mascot-img { width: 36px; height: 36px; }
-        </style></head><body>
+        </style></head><body><svg><filter id="l"><feDisplacementMap/></filter></svg>
         <div class="kooro-launcher"><img class="kooro-mascot-img" src="mascot_resting.png"><div class="kooro-search-input"></div>
         <div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div><div class="kooro-agent-row2">快答 后台 追问…</div>
-        <div class="k-user-bubble"></div><div class="k-agent-turn"><div class="k-agent-answer"></div></div><div class="k-followup-composer"></div>
+        <div class="k-user-bubble"></div><div class="k-agent-turn"><div class="k-grok-loader"><span class="k-grok-node"></span></div><div class="k-agent-answer"></div></div><div class="k-followup-composer"></div>
         <div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div><div id="keystrokeProOverlay"></div></div>
         <script>window.__KOORO_FLOW__={phases:["summon","input","process","result"]}; const s={expectsProcessStage:true};</script></body></html>"""
         r = _run_hook_subprocess(
@@ -1670,15 +1842,18 @@ def run_self_test() -> int:
           --capi-radius-icon-tile: 6px; --capi-radius-keycap: 5px;
           --capi-search-font-size: 15.5px; --capi-panel-opaque: #252927; --capi-ink: #F5F7F6;
         }
-        .kooro-launcher { width: 560px; background: rgba(19, 22, 25, 0.90); border: 1px solid rgba(255,255,255,0.18); backdrop-filter: blur(28px); }
+        .kooro-launcher { width: 560px; background: rgba(16, 20, 28, 0.58); border: 1px solid rgba(255,255,255,0.18); backdrop-filter: blur(28px); }
         .kooro-mascot-img { width: 36px; height: 36px; }
-        </style></head><body>
+        </style></head><body><canvas class="kooro-liquid-glass-canvas"></canvas>
         <div class="kooro-launcher"><img class="kooro-mascot-img" src="mascot_resting.png"><canvas class="kooro-mascot-canvas"></canvas>
         <div class="kooro-search-input"></div><div class="kooro-clipboard-pill">剪贴板 ⇧⌘V</div>
-        <div class="kooro-agent-row2">快答 后台</div><div>未找到匹配应用</div>
-        <div class="k-user-bubble"></div><div class="k-agent-turn"><div class="k-agent-answer"></div><span class="k-stream-caret"></span></div>
+        <div class="kooro-agent-row2">快答 后台</div><div>未找到匹配应用</div><div>剪贴板历史</div>
+        <div class="k-user-bubble"></div><div class="k-agent-turn"><div class="k-grok-loader"><span class="k-grok-node"></span></div><div class="k-agent-answer"></div><span class="k-stream-caret"></span></div>
         <div class="k-followup-composer">追问…</div><div class="kooro-stage-footer">⌘⌘ Esc ⌘K</div><div id="keystrokeProOverlay"></div></div>
-        <script>window.__KOORO_FLOW__={getSpec:()=>({scenarios:[{durationMs:6800,expectsProcessStage:true,phases:["summon","input","process","result"]}]})};</script></body></html>"""
+        <script>
+          /* GLSL stubs: refract( sdSuperellipse etaR etaG etaB fresnel __KOORO_GLASS_DIAG__ superPoint rgba(28, 30, 28, 0.22) */
+          window.__KOORO_FLOW__={getSpec:()=>({scenarios:[{durationMs:6800,expectsProcessStage:true,phases:["summon","input","process","result"]}]})};
+        </script></body></html>"""
         r = _run_hook_subprocess(
             ["--agy-hook"],
             {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / ".private/rushed-flow.html"), "Content": bad_rushed_html}}},
@@ -1714,6 +1889,257 @@ def run_self_test() -> int:
         )
         out19b = json.loads(r.stdout)
         assert out19b["decision"] == "deny" and "AG-HTML-13" in out19b["reason"], f"19b failed: {out19b}"
+
+        # 20. Backtest Gate G-21: AG-LIQ-21 & AG-HTML-14 block frozen loading mascot, missing GlassEffectContainer, opaque slab & missing Grok loader
+        bad_theme_no_morph = """
+        struct LauncherPanelSurfaceModifier: ViewModifier {
+            func body(content: Content) -> some View {
+                content.glassEffect(.regular, in: .rect(cornerRadius: 22))
+            }
+        }
+        """
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/Theme/LauncherSurfaceTheme.swift"), "Content": bad_theme_no_morph}}},
+            tmp_root,
+        )
+        out20a_theme = json.loads(r.stdout)
+        assert out20a_theme["decision"] == "deny" and "AG-LIQ-21" in out20a_theme["reason"], f"20a theme failed: {out20a_theme}"
+
+        bad_frozen_mascot = """
+        final class MascotController {
+            func stepFrame(now: TimeInterval) {
+                let hasActiveTimeline = (behaviorContext.stage == .running)
+                if !hasActiveTimeline {}
+            }
+        }
+        """
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/Views/Mascot/MascotController.swift"), "Content": bad_frozen_mascot}}},
+            tmp_root,
+        )
+        out20a_mascot = json.loads(r.stdout)
+        assert out20a_mascot["decision"] == "deny" and "AG-LIQ-21" in out20a_mascot["reason"], f"20a mascot failed: {out20a_mascot}"
+
+        bad_opaque_html = bad_rushed_html.replace("0.58", "0.90").replace("durationMs:6800", "durationMs:12000").replace(
+            '<div class="k-grok-loader"><span class="k-grok-node"></span></div>', ""
+        ).replace('<canvas class="kooro-liquid-glass-canvas"></canvas>', "")
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / ".private/opaque-nolens.html"), "Content": bad_opaque_html}}},
+            tmp_root,
+        )
+        out20b = json.loads(r.stdout)
+        assert out20b["decision"] == "deny" and "AG-HTML-14" in out20b["reason"], f"20b failed: {out20b}"
+
+        # 21. Backtest Gate G-22: AG-LIQ-22 & AG-HTML-15 block blue mascot halo, crushed squint, broken url(#) backdrop-filter, feTurbulence, purple wash & fake mascot
+        bad_avatar_halo = """
+        private struct FastStageMascotAvatarView: View {
+            var body: some View {
+                ZStack {
+                    Circle().fill(.blue)
+                    TitaniumMascotView(size: 36, radius: 12.8, rig: mascot.rig)
+                }
+            }
+        }
+        private struct FastGrokLoadingPulseView: View { var body: some View { EmptyView() } }
+        private struct FastThreadIntrinsicHeightKey: PreferenceKey { static let defaultValue: CGFloat = 0 }
+        """
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/Views/Launcher/LauncherStageDetailViews.swift"), "Content": bad_avatar_halo}}},
+            tmp_root,
+        )
+        out21a = json.loads(r.stdout)
+        assert out21a["decision"] == "deny" and "AG-LIQ-22" in out21a["reason"], f"21a avatar failed: {out21a}"
+
+        bad_crushed_squint = """
+        final class MascotController {
+            func stepFrame(now: TimeInterval) {
+                switch behaviorContext.stage {
+                case .fastLoading:
+                    targetSquint = 0.54
+                case .fastSettled:
+                    targetSquint = 0.0
+                }
+                let hasActiveTimeline = (behaviorContext.stage == .running || behaviorContext.stage == .fastLoading)
+                if !hasActiveTimeline {}
+            }
+        }
+        """
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/Views/Mascot/MascotController.swift"), "Content": bad_crushed_squint}}},
+            tmp_root,
+        )
+        out21b = json.loads(r.stdout)
+        assert out21b["decision"] == "deny" and "AG-LIQ-22" in out21b["reason"], f"21b squint failed: {out21b}"
+
+        bad_fake_lens_html = bad_rushed_html.replace("durationMs:6800", "durationMs:12000").replace(
+            "/* GLSL stubs:",
+            ".kooro-launcher { backdrop-filter: url(#kooroLiquidGlassLens) blur(26px); background: #7B61FF; } .k-mascot-halo {} /*",
+        ).replace(
+            "<canvas class=\"kooro-liquid-glass-canvas\"></canvas>",
+            "<svg><filter id=\"kooroLiquidGlassLens\"><feTurbulence/></filter></svg>",
+        )
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / ".private/fake-lens-purple.html"), "Content": bad_fake_lens_html}}},
+            tmp_root,
+        )
+        out21c = json.loads(r.stdout)
+        assert out21c["decision"] == "deny" and "AG-HTML-15" in out21c["reason"] and "AG-HTML-14" in out21c["reason"], f"21c html failed: {out21c}"
+
+        # 22. Backtest 20: Block focus-stealing live GUI commands without KOORO_ALLOW_GUI_FOCUS=1 & enforce open -g in build_kooro.sh
+        for focus_cmd in (
+            "bash ./scripts/verify_kooro.sh",
+            "/tmp/kooro-build-stage/Kooro.app/Contents/MacOS/Kooro --verify-uiux-gates",
+            "/tmp/kooro-build-stage/Kooro.app/Contents/MacOS/Kooro --verify-live-panel /tmp/out",
+            "bash ./scripts/build_kooro.sh release --install",
+            "open /Applications/Kooro.app",
+        ):
+            r = _run_hook_subprocess(
+                ["--agy-hook"],
+                {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command", "args": {"CommandLine": focus_cmd}}},
+                tmp_root,
+            )
+            out22 = json.loads(r.stdout)
+            assert out22["decision"] == "deny" and "AG-FOCUS-23" in out22["reason"], f"22 focus deny failed for {focus_cmd}: {out22}"
+
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command", "args": {"CommandLine": "KOORO_ALLOW_GUI_FOCUS=1 bash ./scripts/verify_kooro.sh"}}},
+            tmp_root,
+        )
+        out22_allow = json.loads(r.stdout)
+        assert out22_allow["decision"] == "allow", f"22 explicit GUI override failed: {out22_allow}"
+
+        bad_build_script = (root / "scripts/build_kooro.sh").read_text(encoding="utf-8").replace("open -g /Applications/Kooro.app", "open /Applications/Kooro.app")
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "scripts/build_kooro.sh"), "Content": bad_build_script}}},
+            tmp_root,
+        )
+        out22_script = json.loads(r.stdout)
+        assert out22_script["decision"] == "deny" and "AG-FOCUS-23" in out22_script["reason"], f"22 build_kooro audit failed: {out22_script}"
+
+        # 23. Backtest 21: AG-HTML-16 blocks metric-gamed HTML (missing .k-route-track/<kbd>/.k-turn-sparkle, blue route pill, raw slider, ⌥↵ footer) on write_file & html_preview
+        gamed_html = (
+            bad_rushed_html.replace("durationMs:6800", "durationMs:12000")
+            .replace("</style>", ".k-route-opt.active { background: #007AFF; }\n#keystrokeProOverlay{}\n</style>")
+            .replace("<body>", '<body><div id="sceneCurtainBanner"></div><button id="loopModeBtn"></button><button class="k-speed-btn"></button><button class="k-speed-btn"></button><input type="range" id="scrubber">', 1)
+            .replace("⌘⌘ Esc ⌘K", "⌥↵ 转后台 · Esc 返回 · ⌘K 更多")
+        )
+        gamed_path = tmp_root / ".private/gamed-metric.html"
+        gamed_path.write_text(gamed_html, encoding="utf-8")
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(gamed_path), "Content": gamed_html}}},
+            tmp_root,
+        )
+        out23_write = json.loads(r.stdout)
+        assert out23_write["decision"] == "deny" and "AG-HTML-16" in out23_write["reason"], f"23 write deny failed: {out23_write}"
+
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "mcp_capibara_html_preview", "args": {"path": str(gamed_path), "width": 740}}},
+            tmp_root,
+        )
+        out23_preview = json.loads(r.stdout)
+        assert out23_preview["decision"] == "deny" and "AG-HTML-16" in out23_preview["reason"], f"23 html_preview deny failed: {out23_preview}"
+
+        # 24. Backtest 22: AG-APP-24 blocks reverting live app discovery in CapiAppModel.swift or naive bundleID-only drop in AppScanner.swift
+        (tmp_root / "Sources/CapiCore/Apps").mkdir(parents=True)
+        bad_scanner = "struct AppScanner { func scan() { let dedupKey = item.bundleIdentifier?.lowercased() ?? resolvedPath.lowercased() } }"
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/CapiCore/Apps/AppScanner.swift"), "Content": bad_scanner}}},
+            tmp_root,
+        )
+        out24a = json.loads(r.stdout)
+        assert out24a["decision"] == "deny" and "AG-APP-24" in out24a["reason"], f"24a AppScanner deny failed: {out24a}"
+
+        bad_model_static_scan = """
+        final class CapiAppModel {
+            func scanApplications() { allLauncherItems = appScanner.scan() }
+        }
+        """
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/State/CapiAppModel.swift"), "Content": bad_model_static_scan}}},
+            tmp_root,
+        )
+        out24b = json.loads(r.stdout)
+        assert out24b["decision"] == "deny" and "AG-APP-24" in out24b["reason"], f"24b CapiAppModel deny failed: {out24b}"
+
+        # 25. Backtest 23: AG-HTML-17 blocks double CSS+WebGL glass layer, missing .k-empty-card / ResizeObserver, & controls-before-stage
+        double_layer_html = (
+            gamed_html.replace('background: #007AFF', 'background: rgba(255,255,255,0.16)')
+            .replace("⌘." , "⌘.")
+            .replace("⌥↵ 转后台 · Esc 返回 · ⌘K 更多", "⌘↵ 转后台 · <kbd>Esc</kbd> 返回 · <kbd>⌘K</kbd> 更多")
+            .replace("</body>", '<div class="proto-controls"></div><div class="proto-stage"></div><div class="k-route-track"></div><span class="k-turn-sparkle"></span><canvas class="kooro-liquid-glass-canvas"></canvas></body>')
+        )
+        double_path = tmp_root / ".private/double-layer-bad.html"
+        double_path.write_text(double_layer_html, encoding="utf-8")
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(double_path), "Content": double_layer_html}}},
+            tmp_root,
+        )
+        out25_write = json.loads(r.stdout)
+        assert out25_write["decision"] == "deny" and "AG-HTML-17" in out25_write["reason"], f"25 write deny failed: {out25_write}"
+
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "mcp_capibara_html_preview", "args": {"path": str(double_path), "width": 740}}},
+            tmp_root,
+        )
+        out25_preview = json.loads(r.stdout)
+        assert out25_preview["decision"] == "deny" and "AG-HTML-17" in out25_preview["reason"], f"25 html_preview deny failed: {out25_preview}"
+
+        # 26. Backtest 24: AG-HTML-18 blocks quarter-res >> 2 over-blur FBOs, < 0.75 chroma desaturation, & >= 0.50 opaque obsidianTint paint
+        overblur_html = (
+            double_layer_html.replace('<div class="proto-controls"></div><div class="proto-stage"></div>', '<div class="proto-stage"></div><div class="proto-controls"></div><div class="k-empty-card"></div>')
+            .replace("background: rgba(18, 22, 26, 0.50);", "background: transparent;")
+            + "<script>const qW = targetW >> 2; /* ResizeObserver */ const balancedEnv = mix(vec3(lumaVal), lensRGB, 0.42); const glassRGB = mix(balancedEnv, obsidianTint, 0.56);</script>"
+        )
+        overblur_path = tmp_root / ".private/overblur-bad.html"
+        overblur_path.write_text(overblur_html, encoding="utf-8")
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(overblur_path), "Content": overblur_html}}},
+            tmp_root,
+        )
+        out26_write = json.loads(r.stdout)
+        assert out26_write["decision"] == "deny" and "AG-HTML-18" in out26_write["reason"], f"26 write deny failed: {out26_write}"
+
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "mcp_capibara_html_preview", "args": {"path": str(overblur_path), "width": 740}}},
+            tmp_root,
+        )
+        out26_preview = json.loads(r.stdout)
+        assert out26_preview["decision"] == "deny" and "AG-HTML-18" in out26_preview["reason"], f"26 html_preview deny failed: {out26_preview}"
+
+        # 27. Backtest 25: AG-PERM-25 blocks lossy permission-bypass fallbacks (Carbon RegisterEventHotKey in WindowSwitcherEventTap) & missing permission prompts in WindowSwitcherController
+        bad_tap = "import Carbon.HIToolbox\nfinal class WindowSwitcherEventTap { func installCarbonFallback() { RegisterEventHotKey(50, 0, EventHotKeyID(), nil, 0, nil) } }"
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/System/WindowSwitcherEventTap.swift"), "Content": bad_tap}}},
+            tmp_root,
+        )
+        out27a = json.loads(r.stdout)
+        assert out27a["decision"] == "deny" and "AG-PERM-25" in out27a["reason"], f"27a WindowSwitcherEventTap deny failed: {out27a}"
+
+        bad_ctrl = "final class WindowSwitcherController { func configure() { _ = eventTap.start() } }"
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/System/WindowSwitcherController.swift"), "Content": bad_ctrl}}},
+            tmp_root,
+        )
+        out27b = json.loads(r.stdout)
+        assert out27b["decision"] == "deny" and "AG-PERM-25" in out27b["reason"], f"27b WindowSwitcherController deny failed: {out27b}"
 
     print("AGENT_GUARD_SELFTEST_OK")
     return 0
