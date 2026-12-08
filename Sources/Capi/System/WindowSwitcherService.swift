@@ -584,24 +584,8 @@ private actor WindowCaptureEngine {
                 let pixelH = max(2, min(Int(maxH), Int((sourceH * scale).rounded())))
                 let filter = SCContentFilter(desktopIndependentWindow: scWindow)
 
-                // macOS 26+: prefer `SCScreenshotManager.captureScreenshot` (AltTab's fast zero-churn path).
-                #if compiler(>=6.2)
-                if #available(macOS 26.0, *) {
-                    let shotConfig = SCScreenshotConfiguration()
-                    shotConfig.width = pixelW
-                    shotConfig.height = pixelH
-                    shotConfig.showsCursor = false
-                    shotConfig.dynamicRange = .sdr
-                    if let output = try? await SCScreenshotManager.captureScreenshot(
-                        contentFilter: filter,
-                        configuration: shotConfig
-                    ), let cgImage = output.sdrImage {
-                        return (cgImage, true)
-                    }
-                }
-                #endif
-
-                // Secondary SCK path (covers fullscreen windows on inactive Spaces where captureScreenshot returns -3811).
+                // Use macOS 14+ `SCScreenshotManager.captureImage` so the binary stays 100% dyld-safe
+                // across macOS 14, 15, and 26 (avoids hard-linking macOS-26-only `SCScreenshotConfiguration`).
                 let streamConfig = SCStreamConfiguration()
                 streamConfig.width = pixelW
                 streamConfig.height = pixelH
