@@ -1502,6 +1502,8 @@ def handle_git_pre_commit() -> int:
 
 def _run_hook_subprocess(args: list[str], payload: dict[str, Any], env_root: Path) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
+    env.pop("CI", None)
+    env.pop("GITHUB_ACTIONS", None)
     env["KOORO_GUARD_ROOT"] = str(env_root)
     return subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), *args],
