@@ -507,9 +507,23 @@ enum WindowScreenRecordingAccess {
         verifiedLiveGrant = granted
     }
 
-    /// Triggers the official macOS Screen Recording prompt cleanly.
-    /// Clears any stale ad-hoc CDHash ghost row at most once per process launch (so System Settings
-    /// never shows a lying blue toggle), requests access via macOS, and opens Privacy → Screen Recording.
+    /// Raises ONLY the native macOS Screen Recording permission prompt (`“Kooro”想要录制此电脑的屏幕和音频`)
+    /// without yanking System Settings open uninvited or running `tccutil reset` behind the user's back.
+    static func triggerSystemPermissionPrompt() {
+        guard ProcessInfo.processInfo.environment["CAPI_DISABLE_SC_CAPTURE"] != "1" else { return }
+        guard !isGranted() else { return }
+        _ = CGRequestScreenCaptureAccess()
+        #if canImport(ScreenCaptureKit)
+        if #available(macOS 14.0, *) {
+            Task.detached(priority: .userInitiated) {
+                _ = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+            }
+        }
+        #endif
+    }
+
+    /// Explicit Settings-button action ("前往授权"): resets any stale ad-hoc CDHash row once,
+    /// prompts macOS, and opens Privacy → Screen Recording only when the user explicitly clicked the button.
     static func requestOrOpenSettings() {
         guard ProcessInfo.processInfo.environment["CAPI_DISABLE_SC_CAPTURE"] != "1" else { return }
         guard !isGranted() else { return }
@@ -518,7 +532,7 @@ enum WindowScreenRecordingAccess {
             runScreenCaptureTCCReset(bundleIdentifier: "com.capi.app")
             runScreenCaptureTCCReset(bundleIdentifier: "com.kooro.app")
         }
-        _ = CGRequestScreenCaptureAccess()
+        triggerSystemPermissionPrompt()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
         }

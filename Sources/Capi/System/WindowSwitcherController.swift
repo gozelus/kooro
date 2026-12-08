@@ -247,14 +247,15 @@ final class WindowSwitcherController {
     // MARK: - Session Flow
 
     private func handleTrigger(scope: WindowSwitcherScope, reverse: Bool) {
-        // Permission-First Policy (AGENTS.md §0.5): NEVER degrade to icon-only gray fallback tiles
-        // when Screen Recording is missing; immediately prompt the user to grant Screen Recording.
+        // Permission-First Policy (AGENTS.md §0.5): when Screen Recording is missing,
+        // immediately raise macOS's native permission alert and perform NO other action
+        // (no icon-only fallback HUD, no uninvited System Settings window hijack).
         if !PasteService.isRunningUnderAutomatedTest && !WindowScreenRecordingAccess.isGranted() {
             eventTap.syncSessionState(active: false, scope: scope, heldModifier: nil)
             let now = Date()
             if now.timeIntervalSince(lastScreenRecordingPromptAt) >= 2.5 {
                 lastScreenRecordingPromptAt = now
-                WindowScreenRecordingAccess.requestOrOpenSettings()
+                WindowScreenRecordingAccess.triggerSystemPermissionPrompt()
             }
             return
         }

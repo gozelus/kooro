@@ -743,9 +743,9 @@ def audit_swift_file(rel_path: str, content: str) -> list[str]:
                 v.append(f"[AG-PERM-25] WindowSwitcherEventTap.swift missing required HID CGEventTap token '{req}'.")
 
     if rel_path == "Sources/Capi/System/WindowSwitcherController.swift":
-        for req in ("requestAccessibilityPermission", "CGRequestScreenCaptureAccess", "WindowScreenRecordingAccess.isGranted()", "WindowScreenRecordingAccess.requestOrOpenSettings()"):
+        for req in ("requestAccessibilityPermission", "CGRequestScreenCaptureAccess", "WindowScreenRecordingAccess.isGranted()", "WindowScreenRecordingAccess.triggerSystemPermissionPrompt()"):
             if req not in stripped:
-                v.append(f"[AG-PERM-25] WindowSwitcherController.swift must directly request missing permissions via '{req}' instead of silently degrading to icon-only fallbacks.")
+                v.append(f"[AG-PERM-25] WindowSwitcherController.swift must directly raise the native permission prompt via '{req}' instead of silently degrading or hijacking System Settings.")
         if "isGranted() || WindowScreenRecordingAccess.hasTCCEntry()" in stripped:
             v.append("[AG-PERM-26] WindowSwitcherController.swift must never gate background ScreenCapture prewarm on hasTCCEntry(); stale ad-hoc TCC rows cause repeated macOS Screen Recording dialogs.")
 
