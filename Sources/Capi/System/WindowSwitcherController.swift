@@ -21,6 +21,7 @@ final class WindowSwitcherController {
     private var accessibilityWatchTask: Task<Void, Never>?
     private var modifierWatchTask: Task<Void, Never>?
     private var startupPrewarmTask: Task<Void, Never>?
+    private var lastScreenRecordingPromptAt: Date = .distantPast
     private var didPromptPermissionsThisLaunch = false
     private var didRegisterTCCObserver = false
     private var currentPreferences: CapiPreferences = .default
@@ -176,7 +177,7 @@ final class WindowSwitcherController {
                 frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
                 mru: self.mru
             )
-            let topIDs = Array(entries.prefix(6).map(\.id))
+            let topIDs = Array(entries.prefix(12).map(\.id))
             self.service.thumbnailCache.prewarmWindows(topIDs)
         }
     }
@@ -246,6 +247,18 @@ final class WindowSwitcherController {
     // MARK: - Session Flow
 
     private func handleTrigger(scope: WindowSwitcherScope, reverse: Bool) {
+        // Permission-First Policy (AGENTS.md §0.5): NEVER degrade to icon-only gray fallback tiles
+        // when Screen Recording is missing; immediately prompt the user to grant Screen Recording.
+        if !PasteService.isRunningUnderAutomatedTest && !WindowScreenRecordingAccess.isGranted() {
+            eventTap.syncSessionState(active: false, scope: scope, heldModifier: nil)
+            let now = Date()
+            if now.timeIntervalSince(lastScreenRecordingPromptAt) >= 2.5 {
+                lastScreenRecordingPromptAt = now
+                WindowScreenRecordingAccess.requestOrOpenSettings()
+            }
+            return
+        }
+
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let frontApp = NSWorkspace.shared.frontmostApplication
         let frontPID: pid_t? = (frontApp != nil && frontApp?.processIdentifier != ownPID)

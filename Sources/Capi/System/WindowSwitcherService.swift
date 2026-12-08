@@ -459,6 +459,7 @@ enum AltTabPrivateBridge {
 @MainActor
 enum WindowScreenRecordingAccess {
     private static var verifiedLiveGrant: Bool? = nil
+    private static var didPurgeStaleEntryThisLaunch = false
     private static var notifyToken: Int32 = NOTIFY_TOKEN_INVALID
     private static var tccChangeHandlers: [@MainActor () -> Void] = []
 
@@ -507,12 +508,13 @@ enum WindowScreenRecordingAccess {
     }
 
     /// Triggers the official macOS Screen Recording prompt cleanly.
-    /// When the user clicks "前往授权" while still ungranted, purges any stale ad-hoc CDHash ghost
-    /// row first (so System Settings never shows a lying blue toggle), prompts macOS, and opens the pane.
+    /// Clears any stale ad-hoc CDHash ghost row at most once per process launch (so System Settings
+    /// never shows a lying blue toggle), requests access via macOS, and opens Privacy → Screen Recording.
     static func requestOrOpenSettings() {
         guard ProcessInfo.processInfo.environment["CAPI_DISABLE_SC_CAPTURE"] != "1" else { return }
         guard !isGranted() else { return }
-        if !PasteService.isRunningUnderAutomatedTest {
+        if !PasteService.isRunningUnderAutomatedTest && !didPurgeStaleEntryThisLaunch {
+            didPurgeStaleEntryThisLaunch = true
             runScreenCaptureTCCReset(bundleIdentifier: "com.capi.app")
             runScreenCaptureTCCReset(bundleIdentifier: "com.kooro.app")
         }
@@ -742,7 +744,7 @@ final class WindowThumbnailCache {
         prewarmTask?.cancel()
         let maxW = maxPixelWidth
         let maxH = maxPixelHeight
-        let targets = Array(dueIDs.prefix(4))
+        let targets = Array(dueIDs.prefix(12))
 
         prewarmTask = Task.detached(priority: .utility) { [weak self] in
             for (index, wid) in targets.enumerated() {

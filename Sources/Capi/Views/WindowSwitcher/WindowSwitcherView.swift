@@ -471,8 +471,6 @@ struct WindowSwitcherView: View {
 
                 if let status = viewModel.statusMessage, !status.isEmpty {
                     statusPill(status, surface: surface, scale: z)
-                } else if !viewModel.isScreenRecordingGranted && viewModel.thumbnails.isEmpty {
-                    statusPill("需开启“录屏与系统录音”以显示窗口实时预览", surface: surface, scale: z)
                 } else {
                     HStack(spacing: 7.z(z)) {
                         footerKeycapHint("W", "关闭", surface: surface, scale: z)

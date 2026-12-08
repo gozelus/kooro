@@ -2533,6 +2533,10 @@ final class TodayFeedbackBacktestTests: XCTestCase {
             "WindowSwitcherController must never prewarm ScreenCapture based on stale hasTCCEntry()"
         )
         XCTAssertTrue(
+            ctrlSource.contains("!WindowScreenRecordingAccess.isGranted()") && ctrlSource.contains("WindowScreenRecordingAccess.requestOrOpenSettings()"),
+            "WindowSwitcherController.handleTrigger must prompt Screen Recording permission instead of falling back to icon-only gray tiles"
+        )
+        XCTAssertTrue(
             svcSource.contains("runScreenCaptureTCCReset"),
             "WindowScreenRecordingAccess.requestOrOpenSettings must clear stale ScreenCapture ghost rows when user explicitly re-authorizes"
         )
