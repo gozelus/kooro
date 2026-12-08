@@ -389,13 +389,24 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
 PLIST
 
 SIGN_IDENTITY="${KOORO_CODESIGN_IDENTITY:-}"
+SIGN_USE_HARDENED_RUNTIME=1
 if [[ -z "$SIGN_IDENTITY" ]]; then
   SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}' || true)"
+fi
+if [[ -z "$SIGN_IDENTITY" ]]; then
+  SIGN_IDENTITY="$(security find-identity -p codesigning 2>/dev/null | awk -F'"' '/Kooro Local Dev/ {print $2; exit}' || true)"
+  if [[ -n "$SIGN_IDENTITY" ]]; then
+    SIGN_USE_HARDENED_RUNTIME=0
+  fi
 fi
 if [[ -n "$SIGN_IDENTITY" ]]; then
   echo "==> Signing $STAGE_APP with identity: $SIGN_IDENTITY..."
   xattr -cr "$STAGE_APP" 2>/dev/null || true
-  codesign --force --deep --options runtime --sign "$SIGN_IDENTITY" "$STAGE_APP"
+  if [[ "$SIGN_USE_HARDENED_RUNTIME" == "1" ]]; then
+    codesign --force --deep --options runtime --sign "$SIGN_IDENTITY" "$STAGE_APP"
+  else
+    codesign --force --deep --timestamp=none --sign "$SIGN_IDENTITY" "$STAGE_APP"
+  fi
 else
   echo "==> Signing $STAGE_APP (ad-hoc)..."
   xattr -cr "$STAGE_APP" 2>/dev/null || true
