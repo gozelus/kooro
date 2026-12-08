@@ -365,9 +365,9 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>0.2.1</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>4</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -443,9 +443,11 @@ if [[ "$INSTALL_FLAG" == "--install" ]]; then
 
   # Purge stale legacy com.capi.app TCC rows, and reset invalidated ad-hoc Kooro CDHash so System Settings never shows a fake blue switch
   /usr/bin/tccutil reset Accessibility com.capi.app 2>/dev/null || true
+  /usr/bin/tccutil reset ScreenCapture com.capi.app 2>/dev/null || true
   if [[ -z "$SIGN_IDENTITY" ]] && [[ -n "$NEW_CDHASH" ]] && [[ "$OLD_CDHASH" != "$NEW_CDHASH" ]]; then
-    echo "==> Ad-hoc CDHash updated ($NEW_CDHASH); resetting stale Accessibility entry for com.kooro.app..."
+    echo "==> Ad-hoc CDHash updated ($NEW_CDHASH); resetting stale Accessibility & ScreenCapture entries for com.kooro.app..."
     /usr/bin/tccutil reset Accessibility com.kooro.app 2>/dev/null || true
+    /usr/bin/tccutil reset ScreenCapture com.kooro.app 2>/dev/null || true
   fi
 
   open -g /Applications/Kooro.app

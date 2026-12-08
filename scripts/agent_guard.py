@@ -746,6 +746,12 @@ def audit_swift_file(rel_path: str, content: str) -> list[str]:
         for req in ("requestAccessibilityPermission", "CGRequestScreenCaptureAccess"):
             if req not in stripped:
                 v.append(f"[AG-PERM-25] WindowSwitcherController.swift must directly request missing permissions via '{req}' instead of silently degrading.")
+        if "isGranted() || WindowScreenRecordingAccess.hasTCCEntry()" in stripped:
+            v.append("[AG-PERM-26] WindowSwitcherController.swift must never gate background ScreenCapture prewarm on hasTCCEntry(); stale ad-hoc TCC rows cause repeated macOS Screen Recording dialogs.")
+
+    if rel_path == "Sources/Capi/System/WindowSwitcherService.swift":
+        if "isGranted() || WindowScreenRecordingAccess.hasTCCEntry()" in stripped:
+            v.append("[AG-PERM-26] WindowSwitcherService.swift must never gate SCShareableContent/thumbnail capture on hasTCCEntry(); stale ad-hoc TCC rows trigger repeated macOS Screen Recording prompts.")
 
     return v
 
@@ -984,9 +990,9 @@ def audit_doc_or_script_file(rel_path: str, content: str) -> list[str]:
     v: list[str] = []
 
     if rel_path == "scripts/build_kooro.sh":
-        for req in ("Kooro.app", "com.kooro.app", "0xEC", "0xD1", "0x9B", "0x16", "setLineDash", "OLD_CDHASH", "NEW_CDHASH", "tccutil reset Accessibility com.kooro.app", "lsregister -u", "open -g /Applications/Kooro.app"):
+        for req in ("Kooro.app", "com.kooro.app", "0xEC", "0xD1", "0x9B", "0x16", "setLineDash", "OLD_CDHASH", "NEW_CDHASH", "tccutil reset Accessibility com.kooro.app", "tccutil reset ScreenCapture com.kooro.app", "lsregister -u", "open -g /Applications/Kooro.app"):
             if req not in content:
-                v.append(f"[AG-BRAND-1 / AG-TCC-MENU-7] scripts/build_kooro.sh missing required safeguard '{req}'.")
+                v.append(f"[AG-BRAND-1 / AG-TCC-MENU-7 / AG-PERM-26] scripts/build_kooro.sh missing required safeguard '{req}'.")
         if re.search(r"\bopen\s+/Applications/Kooro\.app\b", content):
             v.append("[AG-FOCUS-23] scripts/build_kooro.sh must use 'open -g /Applications/Kooro.app' so app launch never steals foreground focus.")
 
@@ -2140,6 +2146,16 @@ def run_self_test() -> int:
         )
         out27b = json.loads(r.stdout)
         assert out27b["decision"] == "deny" and "AG-PERM-25" in out27b["reason"], f"27b WindowSwitcherController deny failed: {out27b}"
+
+        # 28. Backtest 26: AG-PERM-26 blocks gating SCShareableContent capture on stale hasTCCEntry() (which loops macOS Screen Recording prompts)
+        bad_sc_svc = "func prewarmWindows() { guard WindowScreenRecordingAccess.isGranted() || WindowScreenRecordingAccess.hasTCCEntry() else { return } }"
+        r = _run_hook_subprocess(
+            ["--agy-hook"],
+            {"hookEventName": "PreToolUse", "toolCall": {"name": "write_file", "args": {"Path": str(tmp_root / "Sources/Capi/System/WindowSwitcherService.swift"), "Content": bad_sc_svc}}},
+            tmp_root,
+        )
+        out28 = json.loads(r.stdout)
+        assert out28["decision"] == "deny" and "AG-PERM-26" in out28["reason"], f"28 WindowSwitcherService stale TCC gate deny failed: {out28}"
 
     print("AGENT_GUARD_SELFTEST_OK")
     return 0

@@ -506,15 +506,35 @@ enum WindowScreenRecordingAccess {
         verifiedLiveGrant = granted
     }
 
-    /// Triggers the official macOS Screen Recording prompt when Kooro has no TCC entry yet, or opens
-    /// System Settings → Privacy & Security → Screen Recording directly when an entry already exists.
+    /// Triggers the official macOS Screen Recording prompt cleanly.
+    /// When the user clicks "前往授权" while still ungranted, purges any stale ad-hoc CDHash ghost
+    /// row first (so System Settings never shows a lying blue toggle), prompts macOS, and opens the pane.
     static func requestOrOpenSettings() {
         guard ProcessInfo.processInfo.environment["CAPI_DISABLE_SC_CAPTURE"] != "1" else { return }
-        let neverAsked = AltTabPrivateBridge.tccHasNoEntry("kTCCServiceScreenCapture") ?? true
-        if neverAsked {
-            _ = CGRequestScreenCaptureAccess()
-        } else if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+        guard !isGranted() else { return }
+        if !PasteService.isRunningUnderAutomatedTest {
+            runScreenCaptureTCCReset(bundleIdentifier: "com.capi.app")
+            runScreenCaptureTCCReset(bundleIdentifier: "com.kooro.app")
+        }
+        _ = CGRequestScreenCaptureAccess()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Runs `tccutil reset ScreenCapture <bundleID>` to clear stale ad-hoc CDHash ghost switches.
+    static func runScreenCaptureTCCReset(bundleIdentifier: String) {
+        guard !PasteService.isRunningUnderAutomatedTest, !bundleIdentifier.isEmpty else { return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", "ScreenCapture", bundleIdentifier]
+        process.standardOutput = Pipe()
+        process.standardError = Pipe()
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            // Non-fatal if tccutil is unavailable.
         }
     }
 
@@ -696,10 +716,12 @@ final class WindowThumbnailCache {
 
     /// Silently pre-warms thumbnails in the background (e.g. on app focus change or startup) so that
     /// pressing `⌘ + \`` or `⌥ + Tab` renders real crisp window screenshots on Frame 0 (`0ms`).
+    /// Strictly gated on `WindowScreenRecordingAccess.isGranted()` so background focus changes NEVER
+    /// trigger repeated macOS Screen Recording dialogs when permission is missing or stale.
     func prewarmWindows(_ windowIDs: [CGWindowID]) {
         guard !windowIDs.isEmpty,
               ProcessInfo.processInfo.environment["CAPI_DISABLE_SC_CAPTURE"] != "1",
-              WindowScreenRecordingAccess.isGranted() || WindowScreenRecordingAccess.hasTCCEntry()
+              WindowScreenRecordingAccess.isGranted()
         else {
             return
         }
@@ -764,9 +786,10 @@ final class WindowThumbnailCache {
             return
         }
 
-        // Allow capture if live detection sees Screen Recording granted OR Kooro already has a TCC entry
-        // (avoids ever popping an unexpected system dialog, while guaranteeing mid-session grants work immediately!).
-        guard WindowScreenRecordingAccess.isGranted() || WindowScreenRecordingAccess.hasTCCEntry() else {
+        // Strictly require confirmed live Screen Recording grant before calling SCShareableContent.
+        // Never gate on `hasTCCEntry()` — a stale ad-hoc CDHash row returns hasTCCEntry()==true while
+        // macOS denies capture and pops the system Screen Recording alert on every single call.
+        guard WindowScreenRecordingAccess.isGranted() else {
             return
         }
 

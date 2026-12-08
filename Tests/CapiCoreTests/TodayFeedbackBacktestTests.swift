@@ -2516,6 +2516,68 @@ final class TodayFeedbackBacktestTests: XCTestCase {
         XCTAssertTrue((badCtrlDecision["reason"] as? String)?.contains("AG-PERM-25") == true, "Expected AG-PERM-25 reason: \(badCtrlDecision)")
     }
 
+    // MARK: - Backtest 26 (User Feedback #17: Repeated Screen Recording Prompt Loop On Stale Ad-Hoc TCC Entry)
+
+    func testBacktest26_ScreenCaptureNeverLoopsOnStaleTCCEntryAndResetsGhostScreenCaptureOnCDHashChange() throws {
+        let root = try Self.repoRootURL()
+
+        // 1. Live WindowSwitcherService & WindowSwitcherController MUST NEVER gate SCShareableContent on hasTCCEntry().
+        let svcSource = try String(contentsOf: root.appendingPathComponent("Sources/Capi/System/WindowSwitcherService.swift"), encoding: .utf8)
+        let ctrlSource = try String(contentsOf: root.appendingPathComponent("Sources/Capi/System/WindowSwitcherController.swift"), encoding: .utf8)
+        XCTAssertFalse(
+            svcSource.contains("isGranted() || WindowScreenRecordingAccess.hasTCCEntry()"),
+            "WindowSwitcherService must never invoke SCShareableContent based on stale hasTCCEntry(); it causes repeated macOS Screen Recording dialogs"
+        )
+        XCTAssertFalse(
+            ctrlSource.contains("isGranted() || WindowScreenRecordingAccess.hasTCCEntry()"),
+            "WindowSwitcherController must never prewarm ScreenCapture based on stale hasTCCEntry()"
+        )
+        XCTAssertTrue(
+            svcSource.contains("runScreenCaptureTCCReset"),
+            "WindowScreenRecordingAccess.requestOrOpenSettings must clear stale ScreenCapture ghost rows when user explicitly re-authorizes"
+        )
+
+        // 2. scripts/build_kooro.sh MUST reset stale ScreenCapture alongside Accessibility when ad-hoc CDHash changes.
+        let buildScript = try String(contentsOf: root.appendingPathComponent("scripts/build_kooro.sh"), encoding: .utf8)
+        XCTAssertTrue(
+            buildScript.contains("tccutil reset ScreenCapture com.kooro.app"),
+            "scripts/build_kooro.sh must reset stale ScreenCapture entry on ad-hoc CDHash change so System Settings never displays a lying blue switch"
+        )
+
+        // 3. Negative backtest: agent_guard.py MUST deny reintroducing `isGranted() || WindowScreenRecordingAccess.hasTCCEntry()`.
+        let guardPath = root.appendingPathComponent("scripts/agent_guard.py").path
+        let payload: [String: Any] = [
+            "hookEventName": "PreToolUse",
+            "toolCall": [
+                "name": "write_file",
+                "args": [
+                    "Path": root.appendingPathComponent("Sources/Capi/System/WindowSwitcherService.swift").path,
+                    "Content": "func loadThumbnails() { guard WindowScreenRecordingAccess.isGranted() || WindowScreenRecordingAccess.hasTCCEntry() else { return } }"
+                ]
+            ]
+        ]
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        proc.arguments = [guardPath, "--agy-hook"]
+        var env = ProcessInfo.processInfo.environment
+        env["KOORO_GUARD_ROOT"] = root.path
+        env.removeValue(forKey: "CI")
+        env.removeValue(forKey: "GITHUB_ACTIONS")
+        proc.environment = env
+        let inPipe = Pipe()
+        let outPipe = Pipe()
+        proc.standardInput = inPipe
+        proc.standardOutput = outPipe
+        try proc.run()
+        inPipe.fileHandleForWriting.write(try JSONSerialization.data(withJSONObject: payload))
+        inPipe.fileHandleForWriting.closeFile()
+        proc.waitUntilExit()
+        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+        let badSvcDecision = (try JSONSerialization.jsonObject(with: outData) as? [String: Any]) ?? [:]
+        XCTAssertEqual(badSvcDecision["decision"] as? String, "deny", "Expected AG-PERM-26 deny: \(badSvcDecision)")
+        XCTAssertTrue((badSvcDecision["reason"] as? String)?.contains("AG-PERM-26") == true, "Expected AG-PERM-26 reason: \(badSvcDecision)")
+    }
+
     private static func minimalValidPrototypeHTML() -> String {
         """
         <!doctype html>
