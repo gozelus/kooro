@@ -49,13 +49,13 @@ enum AppActionService {
 
     static func findRunningApplication(for item: LauncherItem) -> NSRunningApplication? {
         let running = NSWorkspace.shared.runningApplications
-        if let bundleID = item.bundleIdentifier, !bundleID.isEmpty,
-           let match = running.first(where: { $0.bundleIdentifier == bundleID })
+        if let url = item.bundleURL?.standardizedFileURL,
+           let match = running.first(where: { $0.bundleURL?.standardizedFileURL == url })
         {
             return match
         }
-        if let url = item.bundleURL?.standardizedFileURL,
-           let match = running.first(where: { $0.bundleURL?.standardizedFileURL == url })
+        if let bundleID = item.bundleIdentifier, !bundleID.isEmpty,
+           let match = running.first(where: { $0.bundleIdentifier == bundleID })
         {
             return match
         }

@@ -448,6 +448,6 @@ if [[ "$INSTALL_FLAG" == "--install" ]]; then
     /usr/bin/tccutil reset Accessibility com.kooro.app 2>/dev/null || true
   fi
 
-  open /Applications/Kooro.app
-  echo "==> Launched /Applications/Kooro.app"
+  open -g /Applications/Kooro.app
+  echo "==> Launched /Applications/Kooro.app (background)"
 fi

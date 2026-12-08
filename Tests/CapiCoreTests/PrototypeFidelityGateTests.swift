@@ -86,9 +86,7 @@ final class PrototypeFidelityGateTests: XCTestCase {
                 "Gate G-16 prototype fidelity failed for \(fileURL.lastPathComponent):\n\(failures.joined(separator: "\n"))"
             )
         }
-        if FileManager.default.fileExists(atPath: privateDir.appendingPathComponent("kooro-notch-island-agent-flows.html").path) {
-            XCTAssertGreaterThanOrEqual(checkedCount, 1)
-        }
+        XCTAssertGreaterThanOrEqual(checkedCount, 1)
     }
 
     // MARK: - Helpers
@@ -154,8 +152,8 @@ final class PrototypeFidelityGateTests: XCTestCase {
           .kooro-launcher {
             width: var(--capi-launcher-width);
             border-radius: var(--capi-radius-shell);
-            background: rgba(19, 22, 25, 0.90);
-            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(16, 20, 28, 0.58);
+            border: 1px solid rgba(255, 255, 255, 0.24);
             color: var(--capi-ink);
             padding: 8px 0;
             position: absolute;
@@ -178,13 +176,18 @@ final class PrototypeFidelityGateTests: XCTestCase {
           .k-empty-match { height: 300px; display: none; }
           .k-user-bubble { border-radius: var(--capi-radius-inner); background: rgba(255,255,255,0.14); font-size: 13.5px; }
           .k-agent-turn { display: flex; gap: 10px; }
-          .k-agent-answer { font-size: 13.5px; background: transparent; border: 0; }
+          .k-agent-answer { font-size: 13.5px; background: transparent; border: 0; min-height: 24px; }
+          .k-grok-loader { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px; background: rgba(255,255,255,0.09); }
+          .k-grok-node { width: 4.5px; height: 4.5px; border-radius: 999px; background: var(--capi-ink); display: inline-block; }
+          .k-stream-caret { display: inline-block; width: 3px; height: 14px; background: #0A84FF; }
           .kooro-agent-thread { max-height: 248px; overflow-y: auto; }
-          .k-followup-composer { display: flex; flex-direction: column; }
+          .k-followup-composer { display: flex; flex-direction: column; border-top: 1px solid rgba(255,255,255,0.12); }
+          .kooro-stage-footer { border-top: 1px solid rgba(255,255,255,0.12); }
           #keystrokeProOverlay { opacity: \(keystrokeAlwaysOpaque ? "1" : "0"); }
           #sceneCurtainBanner { opacity: 0; }
         </style></head>
         <body>
+          <canvas class="kooro-liquid-glass-canvas" width="760" height="492"></canvas>
           <div>
             <button id="loopModeBtn" type="button">连播</button>
             <button class="k-speed-btn" data-rate="0.5" type="button">0.5×</button>
@@ -193,7 +196,7 @@ final class PrototypeFidelityGateTests: XCTestCase {
           <div class="kooro-launcher" id="launcherEl">
             <div class="kooro-search-well" id="searchWellEl">
               <div class="k-well-row1">
-                <div class="kooro-mascot-wrap"><img class="kooro-mascot-img" src="mascot_resting.png" alt="Kooro"><canvas class="kooro-mascot-canvas" id="mascotCanvas" width="72" height="72"></canvas></div>
+                <div class="kooro-mascot-wrap"><img class="kooro-mascot-img" data-asset="mascot_resting.png" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=" alt="Kooro"><canvas class="kooro-mascot-canvas" id="mascotCanvas" width="72" height="72"></canvas></div>
                 <div class="kooro-search-input" id="queryEl"></div>
                 <span class="k-placeholder" id="placeholderEl">搜索…</span>
                 <div class="kooro-clipboard-pill" id="clipboardPill"><svg width="10" height="10" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8"/></svg><span>剪贴板 ⇧⌘V</span></div>
@@ -210,7 +213,7 @@ final class PrototypeFidelityGateTests: XCTestCase {
                 </div>
               </div>
             </div>
-            <div class="k-idle-tray" id="idleTrayEl"></div>
+            <div class="k-idle-tray" id="idleTrayEl">剪贴板历史 ⇧⌘V · 窗口管理 · 开始会议录音 · 私人助理驾驶舱</div>
             <div class="k-empty-match" id="emptyMatchEl"><div>未找到匹配应用</div><div>继续输入问题，或按 Return / ? 向 Kooro 提问</div></div>
             <div id="fastStageEl" class="k-fast-stage" style="display:none;">
               <div class="kooro-agent-thread">
@@ -218,7 +221,7 @@ final class PrototypeFidelityGateTests: XCTestCase {
                   <div><div class="k-user-bubble" id="t1UserEl">刚才看的云服务报价是多少</div></div>
                   <div class="k-agent-turn">
                     <div class="kooro-mascot-wrap"><canvas class="kooro-mascot-canvas" id="fastCanvas1" width="72" height="72"></canvas></div>
-                    <div><div class="k-agent-answer" id="t1AnsEl"><span id="t1AnsText"></span><span class="k-stream-caret" id="t1Caret"></span></div></div>
+                    <div><div class="k-agent-answer" id="t1AnsEl"><span class="k-grok-loader" id="t1Loader"><span class="k-grok-node"></span><span class="k-grok-node"></span><span class="k-grok-node"></span><span class="k-grok-node"></span></span><span id="t1AnsText"></span><span class="k-stream-caret" id="t1Caret"></span></div></div>
                   </div>
                 </div>
                 <div class="k-turn" id="turn2El" style="display:none;">
@@ -255,6 +258,7 @@ final class PrototypeFidelityGateTests: XCTestCase {
             const idleTrayEl = document.getElementById("idleTrayEl");
             const emptyMatchEl = document.getElementById("emptyMatchEl");
             const fastStageEl = document.getElementById("fastStageEl");
+            const t1Loader = document.getElementById("t1Loader");
             const t1AnsText = document.getElementById("t1AnsText");
             const t1Caret = document.getElementById("t1Caret");
             const turn2El = document.getElementById("turn2El");
@@ -317,20 +321,35 @@ final class PrototypeFidelityGateTests: XCTestCase {
                   fastStageEl.style.display = "flex";
                   queryEl.textContent = "";
                   if (t < 4900) {
+                    t1Loader.style.display = "inline-flex";
+                    t1Loader.querySelectorAll(".k-grok-node").forEach((nd, idx) => {
+                      nd.style.opacity = (0.30 + 0.68 * (0.5 + 0.5 * Math.sin(t * 0.012 - idx * 0.85))).toFixed(3);
+                    });
                     t1AnsText.textContent = "";
-                    t1Caret.style.display = "block";
+                    t1Caret.style.display = "none";
                   } else if (isProc) {
+                    t1Loader.style.display = "none";
                     const sf = Math.min(1, Math.max(0, (t - 4900) / 1800));
                     t1AnsText.textContent = "高出 ¥3.5 万/年：刚才浏览的企业版报价高于昨日上限。".slice(0, Math.max(3, Math.round(sf * 28)));
                     t1Caret.style.display = "inline-block";
                   } else {
+                    t1Loader.style.display = "none";
                     t1AnsText.textContent = "高出 ¥3.5 万/年：刚才浏览的企业版报价高于昨日上限。";
                     t1Caret.style.display = "none";
                   }
                   turn2El.style.display = (scIdx === 0 && t >= 7600) ? "block" : "none";
                   fInputEl.textContent = "";
                   fPhEl.style.display = "inline";
+                  launcherEl.style.height = "auto";
+                  const natH = launcherEl.offsetHeight;
+                  if (t >= 4400 && t <= 4740) {
+                    const p = Math.max(0, Math.min(1, (t - 4400) / 340));
+                    launcherEl.style.height = (102 + (natH - 102) * (1 - Math.pow(1 - p, 3))).toFixed(1) + "px";
+                  } else {
+                    launcherEl.style.height = natH + "px";
+                  }
                 } else {
+                  launcherEl.style.height = "auto";
                   searchWellEl.style.display = "block";
                   fastStageEl.style.display = "none";
                   if (includeTyped && isInput) {
@@ -431,6 +450,14 @@ enum PrototypeFidelityValidator {
         let agentAnswerBg: String
         let agentAnswerBorderTopWidth: String
         let hasStreamCaret: Bool
+        let hasGrokLoader: Bool
+        let grokNodeCount: Int
+        let hasWebGLGlassCanvas: Bool
+        let brokenImageURLs: [String]
+        let idleTrayText: String
+        let appDotBg: String
+        let followupBorderTopWidth: String
+        let stageFooterBorderTopWidth: String
         let hasFollowupComposer: Bool
         let hasStageFooter: Bool
         let stageFooterText: String
@@ -440,6 +467,113 @@ enum PrototypeFidelityValidator {
         let hasSceneCurtainBanner: Bool
         let speedButtonCount: Int
         let hasLoopModeControl: Bool
+        let launcherBoxShadow: String
+        let hasControlsBeforeStage: Bool
+        let outerWrapperBgAlpha: Double
+        let outerWrapperBorderWidth: String
+    }
+
+    private struct WebGLGlassDiag: Decodable {
+        let webglActive: Bool
+        let shaderCompiled: Bool
+        let hasSnellRefraction: Bool
+        let hasChromaticDispersion: Bool
+        let hasFrostedBlur: Bool
+        let hasFresnelRim: Bool
+        let bevelWidthPx: Double
+        let frameCount: Int
+    }
+
+    private struct GlassProbeRects: Decodable {
+        let launcherLeft: Double
+        let launcherTop: Double
+        let launcherWidth: Double
+        let launcherHeight: Double
+        let emptyPatchLeft: Double
+        let emptyPatchTop: Double
+        let emptyPatchWidth: Double
+        let emptyPatchHeight: Double
+        let stageLeft: Double
+        let stageTop: Double
+        let stageWidth: Double
+        let stageHeight: Double
+    }
+
+    private struct MascotPixelPayload: Decodable {
+        let w: Int
+        let h: Int
+        let b64: String
+    }
+
+    private struct AnatomyProbeSnapshot: Decodable {
+        let badHairlineWidths: [Double]
+        let visibleAppDotCount: Int
+        let badAppDotOffsets: [String]
+        let hasUnstyledRangeInput: Bool
+        let hasRouteTrack: Bool
+        let routeTrackRadius: Double
+        let routeTrackAlpha: Double
+        let activeRouteBlueDiff: Double
+        let activeRouteAlpha: Double
+        let prominentBlueControlCount: Int
+        let sendCircleIsSoleBlue: Bool
+        let loadingGrokNodeCount: Int
+        let grokNode3BlueDiff: Double
+        let grokNode0NeutralDiff: Double
+        let loadingFooterKbdTexts: [String]
+        let loadingFooterText: String
+        let loadingFooterHasWrongOptionReturn: Bool
+        let settledFooterKbdTexts: [String]
+        let badFooterKbdStyles: [String]
+        let settledFooterHasWrongOptionReturn: Bool
+        let settledFooterWidth: Double
+        let followupWidth: Double
+        let visibleTurnCount: Int
+        let turn1HasVisibleSparkle: Bool
+        let turn1VisibleMascotCount: Int
+        let turn2VisibleMascotCount: Int
+        let visibleCitationCount: Int
+        let badCitationShapes: [String]
+        let hairlineTopOffset: Double
+        let agentRowHeights: [Double]
+        let appRowHeights: [Double]
+        let rowTitleLeftOffsets: [Double]
+        let leadingIconWidths: [Double]
+        let lastTrayRowBottomOffset: Double
+        let hasSplitClipboardShortcut: Bool
+        let emptyStateHairlineTopOffset: Double
+        let hasEmptyCard: Bool
+        let emptyCardTopOffset: Double
+        let emptyCardHeight: Double
+        let emptyCardWidth: Double
+        let emptyCardRadius: Double
+        let emptyCardBgAlpha: Double
+        let emptyCardHasTile: Bool
+        let emptyCardHasAskPill: Bool
+        let emptyCardAskPillHeight: Double
+        let composeTopMargin: Double
+        let composeBottomMargin: Double
+        let composeMenuPillHeights: [Double]
+        let composeRouteTrackHeight: Double
+        let composeSendCircleSize: Double
+        let composeRow2CenterSpread: Double
+        let settledBubbleTopOffset: Double
+        let settledBubbleRightOffset: Double
+        let settledFooterBottomOffset: Double
+        let followupInputFontSize: String
+        let followupPlaceholderFontSize: String
+        let followupHasSendWhileTyping: Bool
+        let followupSendHiddenWhenEmpty: Bool
+    }
+
+    private struct ResponsiveAuditSnapshot: Decodable {
+        let stageWidth: Double
+        let stageHeight: Double
+        let canvasAttrWidth: Double
+        let canvasAttrHeight: Double
+        let launcherWidth: Double
+        let launcherLeft: Double
+        let scrollOverflowX: Double
     }
 
     private struct FlowSpec: Decodable {
@@ -486,12 +620,18 @@ enum PrototypeFidelityValidator {
         let composeStartedFast: Bool
         let hadDualActiveRoute: Bool
         let canvasNonTransparentPixels: Int
+        let mascotDarkEyePixels: Int
         let maxVisibleMascots: Int
-        let sawPreTokenCaret: Bool
+        let sawPreTokenGrokLoader: Bool
+        let grokNodeOpacityLevels: Int
+        let grokNodeYOffsetLevels: Int
+        let sawGrokLoaderWhenSettled: Bool
+        let fastMorphHeightLevels: Int
         let sawStreamingPhase: Bool
         let streamCharCounts: [Int]
         let sawCaretHiddenWhenSettled: Bool
         let badSpatialOrderFrames: Int
+        let inconsistentCitationKeycapFrames: Int
         let sawVanishedUserQuestion: Bool
         let sawBoxedAnswerDuringFast: Bool
         let maxVisibleUserBubbles: Int
@@ -551,6 +691,25 @@ enum PrototypeFidelityValidator {
             "只读采样分析中", "logic-grid", "logic-card", "零闪烁删空", "全程不打断", "不抢编辑器", "全程零抢焦点"
         ] where html.contains(slop) {
             failures.append("[\(contextName)] G-16.K Forbidden AI-slop / self-explanatory UI pattern '\(slop)'")
+        }
+        // G-22 Static Optical Shader, Purple Wash & 1:1 MascotRenderer Guardrails
+        if html.contains("<feTurbulence") {
+            failures.append("[\(contextName)] G-22.A1 Forbidden procedural <feTurbulence> noise filter; use real WebGL GLSL Snell lens + Gaussian scatter ('liquidglassdesign.com')")
+        }
+        if html.contains("backdrop-filter: url(#") || html.contains("backdrop-filter:url(#") {
+            failures.append("[\(contextName)] G-22.A1 Forbidden CSS backdrop-filter: url(#...); WebKit drops the entire blur causing unblurred text bleed-through")
+        }
+        for badPurple in ["#7B61FF", "#8B68FF", "#9D70FF", "rgba(164, 114, 248", "rgba(144, 112, 255"] where html.contains(badPurple) {
+            failures.append("[\(contextName)] G-22.A2 Forbidden neon purple/indigo backdrop '\(badPurple)' causing non-neutral glass tint")
+        }
+        if html.contains("k-mascot-halo") {
+            failures.append("[\(contextName)] G-22.C Forbidden '.k-mascot-halo' blue circle behind 3D Titanium Mascot")
+        }
+        if html.contains("const fov =") {
+            failures.append("[\(contextName)] G-22.C Forbidden perspective 'fov' projection on Mascot canvas; port orthographic dual support mapping from MascotRenderer.swift")
+        }
+        if html.contains("rgba(255, 255, 255, 0.46)") {
+            failures.append("[\(contextName)] G-22.C Forbidden white Mascot construction seams; use dark graphite rgba(28, 30, 28, 0.22) matching MascotRenderer.swift")
         }
         if html.contains("notch-island")
             || html.contains("dynamic-island")
@@ -651,9 +810,28 @@ enum PrototypeFidelityValidator {
             launcherBg: lst ? lst.backgroundColor : "",
             launcherBorderTopWidth: lst ? lst.borderTopWidth : "",
             launcherBorderTopColor: lst ? lst.borderTopColor : "",
+            launcherBoxShadow: lst ? lst.boxShadow : "none",
+            hasControlsBeforeStage: (() => {
+              const ctrl = document.querySelector(".proto-controls");
+              const stg = document.querySelector(".proto-stage");
+              if (!ctrl || !stg) return false;
+              return ctrl.getBoundingClientRect().top < stg.getBoundingClientRect().top;
+            })(),
+            outerWrapperBgAlpha: (() => {
+              const sh = document.querySelector(".proto-shell");
+              if (!sh) return 0;
+              const m = (getComputedStyle(sh).backgroundColor || "").match(/rgba?\\(([^)]+)\\)/);
+              if (!m) return 0;
+              const p = m[1].split(",").map(s => Number(s.trim()));
+              return p.length >= 4 ? p[3] : 1;
+            })(),
+            outerWrapperBorderWidth: (() => {
+              const sh = document.querySelector(".proto-shell");
+              return sh ? getComputedStyle(sh).borderTopWidth : "0px";
+            })(),
             hasSearchInput: !!input,
             searchInputFontSize: input ? getComputedStyle(input).fontSize : "",
-            mascotSrc: mascotImg ? (mascotImg.getAttribute("src") || "") : "",
+            mascotSrc: mascotImg ? (mascotImg.getAttribute("data-asset") || mascotImg.getAttribute("src") || "") : "",
             mascotWidth: mr ? mr.width : 0,
             mascotHeight: mr ? mr.height : 0,
             mascotWrapWidth: mwr ? mwr.width : 0,
@@ -674,6 +852,19 @@ enum PrototypeFidelityValidator {
             agentAnswerBg: ansStyle ? ansStyle.backgroundColor : "",
             agentAnswerBorderTopWidth: ansStyle ? ansStyle.borderTopWidth : "",
             hasStreamCaret: !!streamCaret,
+            hasGrokLoader: !!document.querySelector(".k-grok-loader"),
+            grokNodeCount: document.querySelectorAll(".k-grok-loader .k-grok-node").length,
+            hasWebGLGlassCanvas: !!document.querySelector(".kooro-liquid-glass-canvas"),
+            brokenImageURLs: Array.from(document.querySelectorAll("img"))
+              .filter(img => !img.complete || img.naturalWidth <= 0)
+              .map(img => img.getAttribute("src") || img.getAttribute("alt") || "img"),
+            idleTrayText: idleTray ? (idleTray.textContent || "") : "",
+            appDotBg: (() => {
+              const dot = document.querySelector(".k-app-dot");
+              return dot ? getComputedStyle(dot).backgroundColor : "";
+            })(),
+            followupBorderTopWidth: followup ? getComputedStyle(followup).borderTopWidth : "0px",
+            stageFooterBorderTopWidth: footer ? getComputedStyle(footer).borderTopWidth : "0px",
             hasFollowupComposer: !!followup,
             hasStageFooter: !!footer,
             stageFooterText: footer ? footer.textContent : "",
@@ -715,20 +906,67 @@ enum PrototypeFidelityValidator {
             failures.append("[\(contextName)] .kooro-launcher computed borderTopLeftRadius must be '22px' matching CapiRadius.shell (got '\(dom.launcherRadiusTL)')")
         }
 
-        // G-16.A: Computed surface RGB (#131619 smoked slate, never olive rgba(40,44,42)) + 1px specular glass rim
+        // G-16.A / G-25.A1: Single-sheet L1 glass (when WebGL canvas owns glass, DOM shell must stay transparent & borderless; legacy CSS fallback uses smoked slate 0.42..0.84 + 1px rim)
         if dom.hasLauncher {
-            if let bg = parseCSSRGBA(dom.launcherBg) {
-                let isWashedOlive = bg.r >= 35 || bg.g > bg.b + 0.5 || bg.a < 0.85
-                if isWashedOlive {
-                    failures.append("[\(contextName)] G-16.A .kooro-launcher surface RGB must match T1 smokedDark slate (~rgba(19,22,25,0.90)), got washed/olive '\(dom.launcherBg)'")
+            if dom.hasWebGLGlassCanvas {
+                let bgAlpha = parseCSSRGBA(dom.launcherBg)?.a ?? 0
+                let borderPx = Double(dom.launcherBorderTopWidth.replacingOccurrences(of: "px", with: "")) ?? 0
+                if bgAlpha > 0.04 {
+                    failures.append("[\(contextName)] G-25.A1 .kooro-launcher stacks opaque/translucent CSS background '\(dom.launcherBg)' on top of WebGL glass causing dead charcoal interior; must use transparent DOM shell over single-sheet L1 WebGL glass")
+                }
+                if borderPx > 0.25 {
+                    failures.append("[\(contextName)] G-25.A1 .kooro-launcher stacks CSS border '\(dom.launcherBorderTopWidth)' on top of WebGL Fresnel rim causing double-rim milky halo")
+                }
+                if dom.launcherBoxShadow != "none" && !dom.launcherBoxShadow.isEmpty {
+                    failures.append("[\(contextName)] G-25.A1 .kooro-launcher stacks CSS box-shadow ('\(dom.launcherBoxShadow)') over WebGL exterior shadow")
                 }
             } else {
-                failures.append("[\(contextName)] G-16.A unable to parse .kooro-launcher backgroundColor '\(dom.launcherBg)'")
+                if let bg = parseCSSRGBA(dom.launcherBg) {
+                    let isWashedOlive = bg.r >= 35 || bg.g > bg.b + 0.5
+                    if isWashedOlive {
+                        failures.append("[\(contextName)] G-16.A .kooro-launcher surface RGB must match T1 smoked slate, got washed/olive '\(dom.launcherBg)'")
+                    } else if bg.a < 0.42 || bg.a > 0.84 {
+                        failures.append("[\(contextName)] G-16.A .kooro-launcher must use optical translucent Liquid Glass alpha 0.42..0.84 (got '\(dom.launcherBg)')")
+                    }
+                } else {
+                    failures.append("[\(contextName)] G-16.A unable to parse .kooro-launcher backgroundColor '\(dom.launcherBg)'")
+                }
+                if dom.hasIdleTray {
+                    failures.append("[\(contextName)] G-16.A / G-22.A1 Liquid Glass prototype must render optical GLSL glass via '.kooro-liquid-glass-canvas'")
+                }
+                let borderPx = Double(dom.launcherBorderTopWidth.replacingOccurrences(of: "px", with: "")) ?? 0
+                let borderAlpha = parseCSSRGBA(dom.launcherBorderTopColor)?.a ?? 0
+                if borderPx < 0.9 || borderPx > 1.6 || borderAlpha < 0.12 {
+                    failures.append("[\(contextName)] G-16.A .kooro-launcher must render 1px specular glass rim (got width='\(dom.launcherBorderTopWidth)' color='\(dom.launcherBorderTopColor)')")
+                }
             }
-            let borderPx = Double(dom.launcherBorderTopWidth.replacingOccurrences(of: "px", with: "")) ?? 0
-            let borderAlpha = parseCSSRGBA(dom.launcherBorderTopColor)?.a ?? 0
-            if borderPx < 0.9 || borderPx > 1.6 || borderAlpha < 0.12 {
-                failures.append("[\(contextName)] G-16.A .kooro-launcher must render 1px specular glass rim (got width='\(dom.launcherBorderTopWidth)' color='\(dom.launcherBorderTopColor)')")
+            if !dom.brokenImageURLs.isEmpty {
+                failures.append("[\(contextName)] G-22.B Broken <img> icons found (naturalWidth == 0, produces blue [?] boxes): \(dom.brokenImageURLs)")
+            }
+            if dom.hasIdleTray {
+                for reqRow in ["剪贴板历史", "窗口管理", "开始会议录音", "私人助理驾驶舱"] where !dom.idleTrayText.contains(reqRow) {
+                    failures.append("[\(contextName)] G-22.B Idle tray missing authentic Kooro row '\(reqRow)' matching RootLauncherView")
+                }
+                if !dom.appDotBg.isEmpty, let dotRGBA = parseCSSRGBA(dom.appDotBg) {
+                    if dotRGBA.g <= dotRGBA.r + 40 || dotRGBA.g <= dotRGBA.b + 20 {
+                        failures.append("[\(contextName)] G-22.B Running app indicator .k-app-dot must be green (#32D74B), got '\(dom.appDotBg)'")
+                    }
+                }
+                let fBorder = Double(dom.stageFooterBorderTopWidth.replacingOccurrences(of: "px", with: "")) ?? 0
+                if fBorder < 0.8 {
+                    failures.append("[\(contextName)] G-22.B .kooro-stage-footer must render 1px top hairline matching StageKeycapFooterBar (got '\(dom.stageFooterBorderTopWidth)')")
+                }
+            }
+            let cBorder = Double(dom.followupBorderTopWidth.replacingOccurrences(of: "px", with: "")) ?? 0
+            if dom.hasFollowupComposer && cBorder < 0.8 {
+                failures.append("[\(contextName)] G-22.B .k-followup-composer must render 1px top hairline (got '\(dom.followupBorderTopWidth)')")
+            }
+            if dom.hasControlsBeforeStage {
+                failures.append("[\(contextName)] G-25.C .proto-controls deck must sit cleanly below hero .proto-stage instead of crowding top")
+            }
+            let shBorderPx = Double(dom.outerWrapperBorderWidth.replacingOccurrences(of: "px", with: "")) ?? 0
+            if dom.outerWrapperBgAlpha > 0.02 || shBorderPx > 0.25 {
+                failures.append("[\(contextName)] G-25.C Outer .proto-shell must stay transparent & borderless for Acky html_render (bgAlpha=\(dom.outerWrapperBgAlpha), border=\(dom.outerWrapperBorderWidth))")
             }
         }
 
@@ -765,7 +1003,10 @@ enum PrototypeFidelityValidator {
             failures.append("[\(contextName)] G-16.B Controls missing <svg>/<img> icon vector: \(dom.missingVectorControls)")
         }
 
-        // G-16.K / G-20: Conversational Personal Agent anatomy (right user bubble + direct-on-glass answer + stream caret + bottom follow-up bar)
+        // G-16.K / G-20 / G-21: Conversational Personal Agent anatomy + Grok Bot neural loader
+        if dom.hasIdleTray && (!dom.hasGrokLoader || dom.grokNodeCount < 4) {
+            failures.append("[\(contextName)] G-16.L Missing 4-node Grok Bot loading indicator '.k-grok-loader' with >= 4 '.k-grok-node' elements (hasLoader=\(dom.hasGrokLoader), nodes=\(dom.grokNodeCount))")
+        }
         if !dom.hasUserBubble || dom.userBubbleRadiusTL != "\(Int(CapiRadius.inner))px" {
             failures.append("[\(contextName)] G-16.K .k-user-bubble radius must match CapiRadius.inner ('14px', got '\(dom.userBubbleRadiusTL)')")
         }
@@ -796,6 +1037,42 @@ enum PrototypeFidelityValidator {
         }
         if !dom.hasEngineModelSeparator && dom.hasAgentRow2 {
             failures.append("[\(contextName)] G-16.F Row 2 engine pill must show 'Engine · Model' format (e.g. 'Antigravity · Gemini 4 Neon'), got missing ' · '")
+        }
+
+        // Check G-22 & G-23: WebGL Optical Liquid Glass Shader + Real WKWebView.takeSnapshot Pixel Audit + Mascot Reference Parity
+        if dom.hasIdleTray && dom.hasWebGLGlassCanvas {
+            _ = try await evalString(webView: webView, script: "window.__KOORO_FLOW__.seek(0, 560); 'ok'")
+            try? await Task.sleep(for: .milliseconds(45))
+            let diagJSON = try await evalString(webView: webView, script: "JSON.stringify(window.__KOORO_GLASS_DIAG__ || null)")
+            if diagJSON == "null" || diagJSON.isEmpty {
+                failures.append("[\(contextName)] G-22.A1 Missing runtime WebGL shader diagnostics window.__KOORO_GLASS_DIAG__")
+            } else if let diag = try? JSONDecoder().decode(WebGLGlassDiag.self, from: Data(diagJSON.utf8)) {
+                if !diag.webglActive || !diag.shaderCompiled {
+                    failures.append("[\(contextName)] G-22.A1 WebGL Liquid Glass shader failed to initialize/compile in WKWebView")
+                }
+                if !diag.hasSnellRefraction || !diag.hasChromaticDispersion || !diag.hasFrostedBlur || !diag.hasFresnelRim {
+                    failures.append("[\(contextName)] G-22.A1 WebGL shader missing physical optical pass (snell=\(diag.hasSnellRefraction), disp=\(diag.hasChromaticDispersion), blur=\(diag.hasFrostedBlur), fresnel=\(diag.hasFresnelRim))")
+                }
+                if diag.bevelWidthPx < 4.0 || diag.bevelWidthPx > 8.5 {
+                    failures.append("[\(contextName)] G-25.A2 Liquid Glass precision meniscus bevelWidthPx \(diag.bevelWidthPx) outside 4..8.5px (wide 10..18px rim produces milky fog vs macOS 26 .glassEffect(.regular))")
+                }
+            } else {
+                failures.append("[\(contextName)] G-22.A1 Malformed window.__KOORO_GLASS_DIAG__ payload: \(diagJSON)")
+            }
+
+            let pixelFailures = try await auditLiveRenderedPixels(
+                webView: webView,
+                contextName: contextName,
+                enforceGate23ExteriorAndMascotRef: true
+            )
+            failures.append(contentsOf: pixelFailures)
+        } else if dom.hasIdleTray && (html.contains("backdrop-filter: url(#") || html.contains("<feTurbulence")) {
+            let pixelFailures = try await auditLiveRenderedPixels(
+                webView: webView,
+                contextName: contextName,
+                enforceGate23ExteriorAndMascotRef: false
+            )
+            failures.append(contentsOf: pixelFailures)
         }
 
         // Check C + G-16.D..I: Runtime window.__KOORO_FLOW__ 60fps sweep, heights, composer clear, routes, Canvas mascot, streaming & Keystroke-Pro fade audit
@@ -899,7 +1176,8 @@ enum PrototypeFidelityValidator {
                 }
             }
 
-            // Dense 60fps (16.67ms) frame sweep validating scale=1.0, topDrift=0px, heights, conversational layout, Canvas mascot, & streaming
+            // Dense 60fps (16.67ms) frame sweep validating scale=1.0, topDrift=0px, Liquid Glass morphing, Grok loading wave & streaming
+            let procStartMs = sc.phases.first(where: { $0.name == "process" })?.startMs ?? -1
             let resStartMs = sc.phases.first(where: { $0.name == "result" })?.startMs ?? -1
             let endFadeLimitMs = max(resStartMs + 500, sc.durationMs - 900)
             let sweepJSON = try await evalString(webView: webView, script: """
@@ -918,12 +1196,18 @@ enum PrototypeFidelityValidator {
               let composeStartedFast = true;
               let hadDualActiveRoute = false;
               let maxNonTransparent = 0;
+              let mascotDarkEyePixels = 0;
               let maxVisibleMascots = 0;
-              let sawPreTokenCaret = false;
+              let sawPreTokenGrokLoader = false;
+              const grokOpacities = new Set();
+              const grokYOffsets = new Set();
+              let sawGrokLoaderWhenSettled = false;
+              const morphHeights = new Set();
               let sawStreamingPhase = false;
               const streamLens = [];
               let sawCaretHiddenWhenSettled = false;
               let badSpatialOrderFrames = 0;
+              let inconsistentCitationKeycapFrames = 0;
               let sawVanishedUserQuestion = false;
               let sawBoxedAnswerDuringFast = false;
               let maxVisibleUserBubbles = 0;
@@ -960,7 +1244,7 @@ enum PrototypeFidelityValidator {
                 return p.length >= 4 ? p[3] : 1;
               };
 
-              for (let t = 0; t <= duration; t += dt) {
+              for (let t = 0, stepIdx = 0; t <= duration; t += dt, stepIdx++) {
                 window.__KOORO_FLOW__.seek(\(scIdx), t);
                 if (!launcher) continue;
                 const st = getComputedStyle(launcher);
@@ -1016,16 +1300,24 @@ enum PrototypeFidelityValidator {
                   }
 
                   let visibleMascotCount = 0;
+                  const sampleMascotPixels = (stepIdx % 6 === 0) || (qTxt.length >= 1 && qTxt.length <= 3 && maxNonTransparent === 0);
                   launcher.querySelectorAll(".kooro-mascot-canvas").forEach(cvs => {
                     if (vis(cvs)) {
                       visibleMascotCount++;
-                      if (maxNonTransparent === 0) {
+                      if (sampleMascotPixels) {
                         const ctx = cvs.getContext("2d");
                         if (ctx) {
                           const d = ctx.getImageData(0, 0, cvs.width, cvs.height).data;
                           let cnt = 0;
-                          for (let i = 3; i < d.length; i += 4) if (d[i] > 180) cnt++;
+                          let eyes = 0;
+                          for (let i = 0; i < d.length; i += 4) {
+                            if (d[i + 3] > 180) {
+                              cnt++;
+                              if (d[i] < 54 && d[i + 1] < 54 && d[i + 2] < 54) eyes++;
+                            }
+                          }
                           maxNonTransparent = Math.max(maxNonTransparent, cnt);
+                          if (eyes > 0) mascotDarkEyePixels = Math.max(mascotDarkEyePixels, eyes);
                         }
                       }
                     }
@@ -1033,6 +1325,9 @@ enum PrototypeFidelityValidator {
                   maxVisibleMascots = Math.max(maxVisibleMascots, visibleMascotCount);
 
                   if (fastVis) {
+                    if (\(sc.expectsProcessStage == true ? "true" : "false") && t >= \(procStartMs) && t <= \(procStartMs + 360.0)) {
+                      morphHeights.add(Math.round(launcher.offsetHeight));
+                    }
                     const visibleBubbles = Array.from(fastEl.querySelectorAll(".k-user-bubble")).filter(b => vis(b) && (b.textContent || "").trim().length > 0);
                     maxVisibleUserBubbles = Math.max(maxVisibleUserBubbles, visibleBubbles.length);
                     if (visibleBubbles.length === 0) {
@@ -1041,18 +1336,33 @@ enum PrototypeFidelityValidator {
 
                     const visibleAnswers = Array.from(fastEl.querySelectorAll(".k-agent-answer")).filter(vis);
                     const lastAns = visibleAnswers[visibleAnswers.length - 1] || null;
+                    const visibleLoaders = Array.from(fastEl.querySelectorAll(".k-grok-loader")).filter(vis);
                     const visibleCarets = Array.from(fastEl.querySelectorAll(".k-stream-caret")).filter(vis);
-                    if (visibleCarets.length > 0 && lastAns) {
+                    if (lastAns) {
                       const ansChars = (lastAns.textContent || "").trim().length;
-                      if (ansChars === 0) {
-                        sawPreTokenCaret = true;
-                      } else {
+                      if (visibleLoaders.length > 0 && ansChars === 0) {
+                        const firstNodes = visibleLoaders[0].querySelectorAll(".k-grok-node");
+                        if (firstNodes.length >= 4) {
+                          sawPreTokenGrokLoader = true;
+                          firstNodes.forEach(nd => {
+                            grokOpacities.add(Math.round(Number(getComputedStyle(nd).opacity) * 100));
+                          });
+                          const loaderRect = visibleLoaders[0].getBoundingClientRect();
+                          const n0Rect = firstNodes[0].getBoundingClientRect();
+                          const trStr = getComputedStyle(firstNodes[0]).transform || "";
+                          const mTr = trStr.match(/matrix\\(([^)]+)\\)/);
+                          const ty = mTr ? Number(mTr[1].split(",")[5] || 0) : 0;
+                          const relY = n0Rect.top - loaderRect.top;
+                          grokYOffsets.add(Math.round((Math.abs(ty) > 0.05 ? ty : relY) * 10));
+                        }
+                      } else if (visibleCarets.length > 0 && ansChars > 0) {
                         sawStreamingPhase = true;
                         streamLens.push(ansChars);
                       }
                     }
-                    if (\(sc.expectsProcessStage == true ? "true" : "false") && t >= \(resStartMs) && t <= \(endFadeLimitMs) && lastAns && (lastAns.textContent || "").trim().length > 5 && visibleCarets.length === 0) {
-                      sawCaretHiddenWhenSettled = true;
+                    if (\(sc.expectsProcessStage == true ? "true" : "false") && t >= \(resStartMs) && t <= \(endFadeLimitMs) && lastAns && (lastAns.textContent || "").trim().length > 5) {
+                      if (visibleCarets.length === 0) sawCaretHiddenWhenSettled = true;
+                      if (visibleLoaders.length > 0) sawGrokLoaderWhenSettled = true;
                     }
 
                     for (const ansEl of visibleAnswers) {
@@ -1093,6 +1403,21 @@ enum PrototypeFidelityValidator {
                         badSpatialOrderFrames++;
                       }
                     }
+
+                    // Gate G-22.B: Uniform citation keycaps (never hide ⌘1 while showing ⌘2 in the same citation row)
+                    fastEl.querySelectorAll(".k-citations").forEach(row => {
+                      if (!vis(row)) return;
+                      const pills = Array.from(row.querySelectorAll(".k-cite-pill")).filter(vis);
+                      if (pills.length >= 2) {
+                        const states = pills.map(p => {
+                          const k = p.querySelector(".k-keycap-badge");
+                          return Boolean(k && vis(k));
+                        });
+                        if (new Set(states).size > 1) {
+                          inconsistentCitationKeycapFrames++;
+                        }
+                      }
+                    });
                   }
                 }
               }
@@ -1108,12 +1433,18 @@ enum PrototypeFidelityValidator {
                 composeStartedFast,
                 hadDualActiveRoute,
                 canvasNonTransparentPixels: maxNonTransparent,
+                mascotDarkEyePixels,
                 maxVisibleMascots,
-                sawPreTokenCaret,
+                sawPreTokenGrokLoader,
+                grokNodeOpacityLevels: grokOpacities.size,
+                grokNodeYOffsetLevels: grokYOffsets.size,
+                sawGrokLoaderWhenSettled,
+                fastMorphHeightLevels: morphHeights.size,
                 sawStreamingPhase,
                 streamCharCounts: streamLens,
                 sawCaretHiddenWhenSettled,
                 badSpatialOrderFrames,
+                inconsistentCitationKeycapFrames,
                 sawVanishedUserQuestion,
                 sawBoxedAnswerDuringFast,
                 maxVisibleUserBubbles,
@@ -1155,6 +1486,12 @@ enum PrototypeFidelityValidator {
             if dom.hasMascotCanvas && sc.expectsTypedQuery == true && sweep.canvasNonTransparentPixels < 150 {
                 failures.append("[\(contextName)] G-16.I Scenario[\(scIdx)] .kooro-mascot-canvas did not draw live titanium pixels (got \(sweep.canvasNonTransparentPixels))")
             }
+            if dom.hasMascotCanvas && dom.hasIdleTray && sc.expectsTypedQuery == true && sweep.mascotDarkEyePixels < 24 {
+                failures.append("[\(contextName)] G-22.C Scenario[\(scIdx)] .kooro-mascot-canvas dark eye pixel mass \(sweep.mascotDarkEyePixels) < 24; capsule eyes crushed or missing")
+            }
+            if sweep.inconsistentCitationKeycapFrames > 0 {
+                failures.append("[\(contextName)] G-22.B Scenario[\(scIdx)] '\(sc.id)' showed inconsistent per-row citation keycaps across \(sweep.inconsistentCitationKeycapFrames) frames (never orphan ⌘2 without ⌘1)")
+            }
             if sc.expectsProcessStage == true {
                 if sweep.sawVanishedUserQuestion {
                     failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' user question vanished during process phase (must stay pinned at top-right)")
@@ -1165,8 +1502,17 @@ enum PrototypeFidelityValidator {
                 if sweep.sawBoxedAnswerDuringFast {
                     failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' wrapped .k-agent-answer inside an inner card box/border during .fast stage")
                 }
-                if !sweep.sawPreTokenCaret {
-                    failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' missing calm pre-token luminous .k-stream-caret beat before tokens begin")
+                if !sweep.sawPreTokenGrokLoader || sweep.grokNodeOpacityLevels < 3 {
+                    failures.append("[\(contextName)] G-16.L Scenario[\(scIdx)] '\(sc.id)' must display animated 4-node Grok Bot '.k-grok-loader' wave (>= 3 opacity levels, got loader=\(sweep.sawPreTokenGrokLoader), levels=\(sweep.grokNodeOpacityLevels)) during pre-token beat")
+                }
+                if dom.hasIdleTray && dom.hasWebGLGlassCanvas && sweep.grokNodeYOffsetLevels < 3 {
+                    failures.append("[\(contextName)] G-23.C Scenario[\(scIdx)] '\(sc.id)' 4-node Grok loader must animate vertical sine wave motion (>= 3 distinct Y offsets, got \(sweep.grokNodeYOffsetLevels); static aligned dots forbidden)")
+                }
+                if sweep.sawGrokLoaderWhenSettled {
+                    failures.append("[\(contextName)] G-16.L Scenario[\(scIdx)] '\(sc.id)' .k-grok-loader must vanish once answer settles")
+                }
+                if dom.hasIdleTray && sweep.fastMorphHeightLevels < 4 {
+                    failures.append("[\(contextName)] G-16.L Scenario[\(scIdx)] '\(sc.id)' 102px compose -> .fast stage must animate Liquid Glass height morph across >= 4 distinct heights (got \(sweep.fastMorphHeightLevels), jump cut forbidden)")
                 }
                 if !sweep.sawCaretHiddenWhenSettled {
                     failures.append("[\(contextName)] G-16.K Scenario[\(scIdx)] '\(sc.id)' .k-stream-caret must disappear once answer settles")
@@ -1305,7 +1651,1032 @@ enum PrototypeFidelityValidator {
             failures.append("[\(contextName)] G-16.G Interactive prototype must include a ⌘⌫ delete-zero-flash (102px -> 368px) verification scenario")
         }
 
+        if dom.hasIdleTray && dom.hasWebGLGlassCanvas {
+            let anatomyFailures = try await auditNativeComponentAnatomy(webView: webView, spec: spec, contextName: contextName)
+            failures.append(contentsOf: anatomyFailures)
+            let responsiveFailures = try await auditResponsiveViewportAndLayout(webView: webView, contextName: contextName)
+            failures.append(contentsOf: responsiveFailures)
+        }
+
+        if let dumpDir = ProcessInfo.processInfo.environment["KOORO_DUMP_PROTO_FRAMES"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !dumpDir.isEmpty
+        {
+            try await dumpPrototypeFrames(webView: webView, spec: spec, outputDir: dumpDir)
+        }
+
         return failures
+    }
+
+    private static func resolveMascotRestingReferenceURL(filePath: String = #filePath) -> URL {
+        URL(fileURLWithPath: filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent(".private/mascot_resting.png")
+    }
+
+    private static func loadRGBA72x72Pixels(from fileURL: URL) -> [UInt8]? {
+        guard let image = NSImage(contentsOf: fileURL),
+              let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let cs = CGColorSpace(name: CGColorSpace.sRGB)
+        else { return nil }
+        let width = 72
+        let height = 72
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        // Unpremultiply RGB for exact Canvas 2D getImageData parity
+        for idx in stride(from: 0, to: pixels.count, by: 4) {
+            let a = Int(pixels[idx + 3])
+            if a > 0 && a < 255 {
+                pixels[idx] = UInt8(min(255, (Int(pixels[idx]) * 255) / a))
+                pixels[idx + 1] = UInt8(min(255, (Int(pixels[idx + 1]) * 255) / a))
+                pixels[idx + 2] = UInt8(min(255, (Int(pixels[idx + 2]) * 255) / a))
+            }
+        }
+        return pixels
+    }
+
+    private static func auditLiveRenderedPixels(
+        webView: WKWebView,
+        contextName: String,
+        enforceGate23ExteriorAndMascotRef: Bool
+    ) async throws -> [String] {
+        var failures: [String] = []
+        let rectsJSON = try await evalString(webView: webView, script: """
+        (() => {
+          window.__KOORO_FLOW__.seek(0, 560);
+          const l = document.querySelector(".kooro-launcher");
+          const r1 = document.querySelector(".k-well-row1");
+          const ph = document.getElementById("kPlaceholder");
+          const clip = document.querySelector(".kooro-clipboard-pill");
+          const glCanvas = document.querySelector(".kooro-liquid-glass-canvas");
+          if (!l || !r1) return "null";
+          const lr = l.getBoundingClientRect();
+          const r1r = r1.getBoundingClientRect();
+          const phr = ph ? ph.getBoundingClientRect() : null;
+          const clipr = clip ? clip.getBoundingClientRect() : null;
+          const stR = glCanvas ? glCanvas.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+          const leftBound = Math.max(lr.left + 128, phr ? phr.right + 16 : lr.left + 128);
+          const rightBound = Math.min(lr.right - 20, (clipr && clipr.width > 0) ? clipr.left - 14 : lr.right - 20);
+          const w = Math.max(24, rightBound - leftBound);
+          return JSON.stringify({
+            launcherLeft: lr.left,
+            launcherTop: lr.top,
+            launcherWidth: lr.width,
+            launcherHeight: lr.height,
+            emptyPatchLeft: leftBound,
+            emptyPatchTop: r1r.top + 3,
+            emptyPatchWidth: w,
+            emptyPatchHeight: Math.max(12, r1r.height - 6),
+            stageLeft: stR.left,
+            stageTop: stR.top,
+            stageWidth: stR.width,
+            stageHeight: stR.height
+          });
+        })()
+        """)
+        guard rectsJSON != "null",
+              let rects = try? JSONDecoder().decode(GlassProbeRects.self, from: Data(rectsJSON.utf8)),
+              rects.launcherWidth > 100
+        else {
+            return ["[\(contextName)] G-22.A2 Failed to resolve .kooro-launcher bounds for live WKWebView pixel audit"]
+        }
+
+        try? await Task.sleep(for: .milliseconds(45))
+        let image: NSImage = try await withCheckedThrowingContinuation { cont in
+            webView.takeSnapshot(with: nil) { img, err in
+                if let img {
+                    cont.resume(returning: img)
+                } else {
+                    cont.resume(throwing: err ?? NSError(domain: "PrototypeFidelityValidator", code: 2))
+                }
+            }
+        }
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              webView.bounds.width > 0,
+              webView.bounds.height > 0
+        else {
+            return ["[\(contextName)] G-22.A2 Failed to capture NSBitmapImageRep from WKWebView.takeSnapshot"]
+        }
+
+        let scaleX = Double(rep.pixelsWide) / Double(webView.bounds.width)
+        let scaleY = Double(rep.pixelsHigh) / Double(webView.bounds.height)
+
+        func srgbAt(cssX: Double, cssY: Double) -> (r: Double, g: Double, b: Double, luma: Double)? {
+            let px = max(0, min(rep.pixelsWide - 1, Int(floor(cssX * scaleX))))
+            let py = max(0, min(rep.pixelsHigh - 1, Int(floor(cssY * scaleY))))
+            guard let color = rep.colorAt(x: px, y: py)?.usingColorSpace(.sRGB) else { return nil }
+            let r = Double(color.redComponent) * 255.0
+            let g = Double(color.greenComponent) * 255.0
+            let b = Double(color.blueComponent) * 255.0
+            let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            return (r, g, b, luma)
+        }
+
+        // Sample empty unobstructed glass interior strip across Search Well Row 1
+        let sampleY = rects.emptyPatchTop + rects.emptyPatchHeight * 0.5
+        let stepCount = 16
+        var samples: [(r: Double, g: Double, b: Double, luma: Double)] = []
+        for idx in 0..<stepCount {
+            let frac = Double(idx) / Double(max(1, stepCount - 1))
+            let sx = rects.emptyPatchLeft + frac * min(120.0, rects.emptyPatchWidth)
+            if let px = srgbAt(cssX: sx, cssY: sampleY) {
+                samples.append(px)
+            }
+        }
+        if !samples.isEmpty {
+            let avgR = samples.map(\.r).reduce(0, +) / Double(samples.count)
+            let avgG = samples.map(\.g).reduce(0, +) / Double(samples.count)
+            let avgB = samples.map(\.b).reduce(0, +) / Double(samples.count)
+            let avgLuma = samples.map(\.luma).reduce(0, +) / Double(samples.count)
+            let chromaSkew = max(abs(avgB - avgR), abs(avgG - avgR))
+            var maxDelta: Double = 0
+            for pair in zip(samples, samples.dropFirst()) {
+                maxDelta = max(maxDelta, abs(pair.0.luma - pair.1.luma))
+            }
+
+            if chromaSkew > 20.0 || abs(avgB - avgR) > 18.0 {
+                failures.append(String(format: "[\(contextName)] G-22.A2 Rendered WKWebView glass interior shows non-neutral purple/chroma wash RGB=(%.0f,%.0f,%.0f)", avgR, avgG, avgB))
+            }
+            if avgLuma < 10.0 || avgLuma > 62.0 {
+                failures.append(String(format: "[\(contextName)] G-22.A2 Rendered WKWebView glass interior luma %.1f outside neutral dark smoked glass range 10..62", avgLuma))
+            }
+            if maxDelta > 18.0 {
+                failures.append(String(format: "[\(contextName)] G-22.A2 Rendered WKWebView glass shows sharp background text bleed-through (maxNeighborLumaDelta=%.1f > 18)", maxDelta))
+            }
+
+            // G-25.A2 + G-26.A1: Precision macOS 26 .glassEffect(.regular) optical rim & inner decay check
+            // Matches measured real Kooro app in steps/9664/media_0.png Left:
+            // Top rim ~95 luma (+63.7 over core), crisp 1..2px jewel hairline with zero 5.5..14px milky fog halo
+            let midX = rects.emptyPatchLeft + min(60.0, rects.emptyPatchWidth * 0.5)
+            var rimPeak: Double = 0
+            var topCoreVals: [Double] = []
+            var topInnerVals: [Double] = []
+            for dy in stride(from: 1.0, through: 19.0, by: 0.5) {
+                if let c = srgbAt(cssX: midX, cssY: rects.launcherTop + dy) {
+                    if dy <= 3.5 { rimPeak = max(rimPeak, c.luma) }
+                    if dy >= 5.5 && dy <= 14.0 { topInnerVals.append(c.luma) }
+                    if dy >= 15.0 { topCoreVals.append(c.luma) }
+                }
+            }
+            let coreLuma = topCoreVals.isEmpty ? (samples.map(\.luma).reduce(0, +) / Double(max(1, samples.count))) : (topCoreVals.reduce(0, +) / Double(topCoreVals.count))
+            if (rimPeak - coreLuma) < 24.0 {
+                failures.append(String(format: "[\(contextName)] G-22.A2 / G-26.A1 Rendered WKWebView top bevel lacks crisp jewel Fresnel specular rim (rimPeak=%.1f, core=%.1f, delta=%.1f < 24.0)", rimPeak, coreLuma, rimPeak - coreLuma))
+            }
+            if rimPeak > 106.0 || (rimPeak - coreLuma) > 72.0 {
+                failures.append(String(format: "[\(contextName)] G-25.A2 Top specular rim is over-blown thick bright border (rimPeak=%.1f, core=%.1f); macOS 26 .glassEffect(.regular) rim must stay delicate <= 106 luma", rimPeak, coreLuma))
+            }
+            let topHaloElev = (topInnerVals.max() ?? coreLuma) - coreLuma
+            if topHaloElev > 9.5 {
+                failures.append(String(format: "[\(contextName)] G-25.A2 Top edge has milky/foggy inner halo band at 5.5..14px (elev=%.1f > 9.5); specular catch must settle within <= 4px", topHaloElev))
+            }
+        }
+
+        if enforceGate23ExteriorAndMascotRef {
+            // G-23.A1: Exterior desktop backdrop MUST have visible structured light/menu bar contrast (rejects pitch-black void gaming!)
+            var extSamples: [Double] = []
+            if rects.launcherTop > rects.stageTop + 18.0 {
+                let topY = rects.stageTop + 10.0
+                for x in stride(from: rects.stageLeft + 24.0, through: rects.stageLeft + rects.stageWidth - 24.0, by: 22.0) {
+                    if let c = srgbAt(cssX: x, cssY: topY) { extSamples.append(c.luma) }
+                }
+            }
+            let leftMargin = rects.launcherLeft - rects.stageLeft
+            if leftMargin >= 18.0 {
+                let lx = rects.stageLeft + leftMargin * 0.5
+                for y in stride(from: rects.launcherTop + 16.0, through: min(rects.stageTop + rects.stageHeight - 12.0, rects.launcherTop + 340.0), by: 22.0) {
+                    if let c = srgbAt(cssX: lx, cssY: y) { extSamples.append(c.luma) }
+                }
+            }
+            let rightEdge = rects.launcherLeft + rects.launcherWidth
+            let rightMargin = (rects.stageLeft + rects.stageWidth) - rightEdge
+            if rightMargin >= 18.0 {
+                let rx = rightEdge + rightMargin * 0.5
+                for y in stride(from: rects.launcherTop + 16.0, through: min(rects.stageTop + rects.stageHeight - 12.0, rects.launcherTop + 340.0), by: 22.0) {
+                    if let c = srgbAt(cssX: rx, cssY: y) { extSamples.append(c.luma) }
+                }
+            }
+            if extSamples.count < 10 {
+                failures.append("[\(contextName)] G-23.A1 Insufficient exterior desktop pixels around .kooro-launcher (\(extSamples.count) samples) to verify Liquid Glass refraction")
+            } else {
+                let extMin = extSamples.min() ?? 0
+                let extMax = extSamples.max() ?? 0
+                let extRange = extMax - extMin
+                if extRange < 24.0 || extMax < 34.0 {
+                    failures.append(String(format: "[\(contextName)] G-23.A1 Exterior desktop behind Liquid Glass is pitch-black/flat (extLuma=%.1f..%.1f, range=%.1f); visible macOS wallpaper/menu bar/window edges required", extMin, extMax, extRange))
+                }
+            }
+
+            // G-23.A2 + G-25.A2: Side bevel Fresnel rim peak & crisp decay (no 14px milky fog band)
+            let bevelY = rects.launcherTop + 88.0
+            var leftBevelLumas: [Double] = []
+            var rightBevelLumas: [Double] = []
+            for dx in stride(from: 1.0, through: 15.0, by: 1.5) {
+                if let cL = srgbAt(cssX: rects.launcherLeft + dx, cssY: bevelY) { leftBevelLumas.append(cL.luma) }
+                if let cR = srgbAt(cssX: rects.launcherLeft + rects.launcherWidth - dx, cssY: bevelY) { rightBevelLumas.append(cR.luma) }
+            }
+            let leftSpan = (leftBevelLumas.max() ?? 0) - (leftBevelLumas.min() ?? 0)
+            let rightSpan = (rightBevelLumas.max() ?? 0) - (rightBevelLumas.min() ?? 0)
+            if max(leftSpan, rightSpan) < 6.0 {
+                failures.append(String(format: "[\(contextName)] G-23.A2 Side meniscus bevel lacks optical Fresnel/refraction curve (leftSpan=%.1f, rightSpan=%.1f)", leftSpan, rightSpan))
+            }
+
+            // G-25.A2 Unobstructed 1-char emptyMatch glass field audit (y = launcherTop + 210 across full width, plus bottom/side rims & deep blur transmittance)
+            let oneCharMsStr = try await evalString(webView: webView, script: """
+            (() => {
+              const spec = window.__KOORO_FLOW__.getSpec();
+              const sc0 = spec.scenarios[0];
+              const inPh = sc0.phases.find(p => p.name === "input");
+              const qEl = document.querySelector(".kooro-search-input");
+              if (!inPh || !qEl) return "-1";
+              for (let t = inPh.startMs; t <= inPh.endMs; t += 45) {
+                window.__KOORO_FLOW__.seek(0, t);
+                if ((qEl.textContent || "").length === 1) return String(t);
+              }
+              return "-1";
+            })()
+            """)
+            if let oneCharMs = Double(oneCharMsStr), oneCharMs >= 0 {
+                _ = try await evalString(webView: webView, script: "window.__KOORO_FLOW__.seek(0, \(oneCharMs)); 'ok'")
+                try? await Task.sleep(for: .milliseconds(45))
+                let emptyImg: NSImage = try await withCheckedThrowingContinuation { cont in
+                    webView.takeSnapshot(with: nil) { img, err in
+                        if let img { cont.resume(returning: img) } else { cont.resume(throwing: err ?? NSError(domain: "PrototypeFidelityValidator", code: 2)) }
+                    }
+                }
+                if let eTiff = emptyImg.tiffRepresentation, let eRep = NSBitmapImageRep(data: eTiff) {
+                    let eScaleX = Double(eRep.pixelsWide) / Double(webView.bounds.width)
+                    let eScaleY = Double(eRep.pixelsHigh) / Double(webView.bounds.height)
+                    func eSrgbAt(cssX: Double, cssY: Double) -> (r: Double, g: Double, b: Double, luma: Double)? {
+                        let px = max(0, min(eRep.pixelsWide - 1, Int(floor(cssX * eScaleX))))
+                        let py = max(0, min(eRep.pixelsHigh - 1, Int(floor(cssY * eScaleY))))
+                        guard let color = eRep.colorAt(x: px, y: py)?.usingColorSpace(.sRGB) else { return nil }
+                        let r = Double(color.redComponent) * 255.0
+                        let g = Double(color.greenComponent) * 255.0
+                        let b = Double(color.blueComponent) * 255.0
+                        return (r, g, b, 0.2126 * r + 0.7152 * g + 0.0722 * b)
+                    }
+
+                    // Bottom rim peak & decay at unobstructed center X (strictly inside d < 0: dy in -3.5...-1.0)
+                    let botX = rects.launcherLeft + rects.launcherWidth * 0.5
+                    let botY = rects.launcherTop + rects.launcherHeight
+                    var botPeak: Double = 0
+                    var botCore: [Double] = []
+                    var botInner: [Double] = []
+                    for dy in stride(from: -19.0, through: -1.0, by: 0.5) {
+                        if let c = eSrgbAt(cssX: botX, cssY: botY + dy) {
+                            if dy >= -3.5 { botPeak = max(botPeak, c.luma) }
+                            if dy >= -14.0 && dy <= -5.5 { botInner.append(c.luma) }
+                            if dy <= -15.0 { botCore.append(c.luma) }
+                        }
+                    }
+                    let botCoreAvg = botCore.isEmpty ? 30.0 : botCore.reduce(0, +) / Double(botCore.count)
+                    let botHaloElev = (botInner.max() ?? botCoreAvg) - botCoreAvg
+                    if botPeak < 48.0 || (botPeak - botCoreAvg) < 18.0 {
+                        failures.append(String(format: "[\(contextName)] G-26.A1 Bottom specular rim is dull/invisible (botPeak=%.1f, core=%.1f, delta=%.1f); real Kooro.app has crisp ~75..84 luma (+45) bottom catchlight", botPeak, botCoreAvg, botPeak - botCoreAvg))
+                    }
+                    if botPeak > 96.0 {
+                        failures.append(String(format: "[\(contextName)] G-25.A2 Bottom specular rim is over-blown bright white (botPeak=%.1f > 96.0); real Kooro bottom rim stays subtle (~50..84 luma)", botPeak))
+                    }
+                    if botHaloElev > 9.5 {
+                        failures.append(String(format: "[\(contextName)] G-25.A2 Bottom edge shows milky inner halo band at 5.5..14px (elev=%.1f > 9.5)", botHaloElev))
+                    }
+
+                    // Left/Right side unobstructed rim peak & inner halo decay at y = launcherTop + 210 (strictly inside dx in 1.0...3.5)
+                    let clearY = rects.launcherTop + 210.0
+                    var lPeak: Double = 0, rPeak: Double = 0
+                    var lCore: [Double] = [], rCore: [Double] = []
+                    var lInner: [Double] = [], rInner: [Double] = []
+                    for dx in stride(from: 1.0, through: 19.0, by: 0.5) {
+                        if let cL = eSrgbAt(cssX: rects.launcherLeft + dx, cssY: clearY) {
+                            if dx <= 3.5 { lPeak = max(lPeak, cL.luma) }
+                            if dx >= 5.5 && dx <= 14.0 { lInner.append(cL.luma) }
+                            if dx >= 15.0 { lCore.append(cL.luma) }
+                        }
+                        if let cR = eSrgbAt(cssX: rects.launcherLeft + rects.launcherWidth - dx, cssY: clearY) {
+                            if dx <= 3.5 { rPeak = max(rPeak, cR.luma) }
+                            if dx >= 5.5 && dx <= 14.0 { rInner.append(cR.luma) }
+                            if dx >= 15.0 { rCore.append(cR.luma) }
+                        }
+                    }
+                    let lCoreAvg = lCore.isEmpty ? 30.0 : lCore.reduce(0, +) / Double(lCore.count)
+                    let rCoreAvg = rCore.isEmpty ? 30.0 : rCore.reduce(0, +) / Double(rCore.count)
+                    let sideHaloMax = max((lInner.max() ?? lCoreAvg) - lCoreAvg, (rInner.max() ?? rCoreAvg) - rCoreAvg)
+                    if (lPeak - lCoreAvg) < 14.0 || (rPeak - rCoreAvg) < 14.0 {
+                        failures.append(String(format: "[\(contextName)] G-26.A1 Left/right side specular rim too dull (leftDelta=%.1f, rightDelta=%.1f; require >= 14.0)", lPeak - lCoreAvg, rPeak - rCoreAvg))
+                    }
+                    if max(lPeak, rPeak) > 98.0 {
+                        failures.append(String(format: "[\(contextName)] G-25.A2 Left/right side rim is over-blown bright outline (leftPeak=%.1f, rightPeak=%.1f > 98.0)", lPeak, rPeak))
+                    }
+                    if sideHaloMax > 9.5 {
+                        failures.append(String(format: "[\(contextName)] G-25.A2 Left/right edge shows 14px milky inner halo band (elev=%.1f > 9.5)", sideHaloMax))
+                    }
+
+                    // G-26.A2 Full-width unobstructed sigma~=14px frosted glass audit at 2px resolution:
+                    // Bans both unblurred sharp text edges (2px step > 4.5) AND sigma=85px opaque flat soup (lSpan < 11, rbSpan < 14, local36Span < 4.5)
+                    var fineSamples: [(r: Double, g: Double, b: Double, luma: Double)] = []
+                    for sx in stride(from: rects.launcherLeft + 20.0, through: rects.launcherLeft + rects.launcherWidth - 20.0, by: 2.0) {
+                        if let c = eSrgbAt(cssX: sx, cssY: clearY) { fineSamples.append(c) }
+                    }
+                    if fineSamples.count >= 40 {
+                        var max2pxStep: Double = 0
+                        for (a, b) in zip(fineSamples, fineSamples.dropFirst()) {
+                            max2pxStep = max(max2pxStep, abs(a.luma - b.luma))
+                        }
+                        let avgFieldLuma = fineSamples.map(\.luma).reduce(0, +) / Double(fineSamples.count)
+                        let lSpan = (fineSamples.map(\.luma).max() ?? 0) - (fineSamples.map(\.luma).min() ?? 0)
+                        let rbDiffs = fineSamples.map { $0.r - $0.b }
+                        let hueShiftSpan = (rbDiffs.max() ?? 0) - (rbDiffs.min() ?? 0)
+                        var maxLocal36pxSpan: Double = 0
+                        let winLen = 18
+                        if fineSamples.count >= winLen {
+                            for startIdx in 0...(fineSamples.count - winLen) {
+                                let window = fineSamples[startIdx..<(startIdx + winLen)].map(\.luma)
+                                maxLocal36pxSpan = max(maxLocal36pxSpan, (window.max() ?? 0) - (window.min() ?? 0))
+                            }
+                        }
+                        if max2pxStep > 4.5 {
+                            failures.append(String(format: "[\(contextName)] G-25.A2 / G-26.A2 Unobstructed glass interior shows unblurred background edges (max2pxStep=%.1f > 4.5); strengthen Gaussian blur", max2pxStep))
+                        }
+                        if avgFieldLuma < 16.0 || avgFieldLuma > 52.0 {
+                            failures.append(String(format: "[\(contextName)] G-25.A2 Unobstructed glass interior luma %.1f outside 16..52 smoked dark glass target", avgFieldLuma))
+                        }
+                        if lSpan < 11.0 || hueShiftSpan < 14.0 || maxLocal36pxSpan < 4.5 {
+                            failures.append(String(format: "[\(contextName)] G-26.A2 Glass interior is flat/opaque over-blurred soup (lumaSpan=%.1f < 11, rbHueSpan=%.1f < 14, local36pxSpan=%.1f < 4.5); calibrate sigma~=14px & chroma preservation to match real Kooro.app", lSpan, hueShiftSpan, maxLocal36pxSpan))
+                        }
+                    }
+
+                    // Top-left unobstructed glass check at 2px resolution below hairline (y = launcherTop + 148)
+                    var tlSamples: [Double] = []
+                    for sx in stride(from: rects.launcherLeft + 18.0, through: rects.launcherLeft + 130.0, by: 2.0) {
+                        if let c = eSrgbAt(cssX: sx, cssY: rects.launcherTop + 148.0) { tlSamples.append(c.luma) }
+                    }
+                    let tlMax2pxStep = zip(tlSamples, tlSamples.dropFirst()).map { abs($0.0 - $0.1) }.max() ?? 0
+                    if tlMax2pxStep > 4.5 {
+                        failures.append(String(format: "[\(contextName)] G-25.A2 Top-left glass corner shows unblurred background window text bleed (max2pxStep=%.1f > 4.5)", tlMax2pxStep))
+                    }
+                }
+            }
+
+            // G-23.B: Direct pixel parity check of .kooro-mascot-canvas against canonical .private/mascot_resting.png
+            let refURL = resolveMascotRestingReferenceURL()
+            if FileManager.default.fileExists(atPath: refURL.path), let refPixels = loadRGBA72x72Pixels(from: refURL) {
+                let mascotJSON = try await evalString(webView: webView, script: """
+                (() => {
+                  window.__KOORO_FLOW__.seek(0, 560);
+                  const cvs = document.querySelector(".kooro-search-well .kooro-mascot-canvas");
+                  if (!cvs) return "";
+                  const ctx = cvs.getContext("2d");
+                  if (!ctx || cvs.width <= 0 || cvs.height <= 0) return "";
+                  const u8 = ctx.getImageData(0, 0, cvs.width, cvs.height).data;
+                  let bin = "";
+                  for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+                  return JSON.stringify({ w: cvs.width, h: cvs.height, b64: btoa(bin) });
+                })()
+                """)
+                if let payload = try? JSONDecoder().decode(MascotPixelPayload.self, from: Data(mascotJSON.utf8)),
+                   let actData = Data(base64Encoded: payload.b64),
+                   payload.w == 72,
+                   payload.h == 72,
+                   actData.count == 72 * 72 * 4
+                {
+                    let actPixels = [UInt8](actData)
+                    var intersection = 0
+                    var union = 0
+                    var rgbDiffSum = 0.0
+                    var rgbCount = 0
+                    var bottomRowOpaque = 0
+                    for y in 0..<72 {
+                        for x in 0..<72 {
+                            let idx = (y * 72 + x) * 4
+                            let refOpaque = refPixels[idx + 3] >= 140
+                            let actOpaque = actPixels[idx + 3] >= 140
+                            if refOpaque && actOpaque { intersection += 1 }
+                            if refOpaque || actOpaque { union += 1 }
+                            if y == 71 && actOpaque { bottomRowOpaque += 1 }
+                            if refPixels[idx + 3] >= 180 && actPixels[idx + 3] >= 180 {
+                                let dr = abs(Int(refPixels[idx]) - Int(actPixels[idx]))
+                                let dg = abs(Int(refPixels[idx + 1]) - Int(actPixels[idx + 1]))
+                                let db = abs(Int(refPixels[idx + 2]) - Int(actPixels[idx + 2]))
+                                rgbDiffSum += Double(dr + dg + db)
+                                rgbCount += 1
+                            }
+                        }
+                    }
+                    let iou = Double(intersection) / Double(max(1, union))
+                    let mae = rgbCount > 0 ? (rgbDiffSum / Double(rgbCount) / 3.0) : 255.0
+                    if bottomRowOpaque > 0 {
+                        failures.append("[\(contextName)] G-23.B Mascot canvas clips against bottom boundary (bottomRowOpaque=\(bottomRowOpaque)); calibrate radius=25.6 inside 72x72")
+                    }
+                    if iou < 0.86 {
+                        failures.append(String(format: "[\(contextName)] G-23.B Mascot canvas silhouette drifted from canonical mascot_resting.png (IoU=%.3f < 0.86; 2D round egg/wrong radius forbidden)", iou))
+                    }
+                    if mae > 24.0 {
+                        failures.append(String(format: "[\(contextName)] G-23.B Mascot canvas RGB MAE %.1f > 24.0 vs mascot_resting.png (check Titanium gradient, dashed seams, & #161817 eyes)", mae))
+                    }
+                } else {
+                    failures.append("[\(contextName)] G-23.B Failed to read 72x72 RGBA pixel buffer from .kooro-search-well .kooro-mascot-canvas")
+                }
+            }
+        }
+
+        return failures
+    }
+
+    private static func auditNativeComponentAnatomy(
+        webView: WKWebView,
+        spec: FlowSpec,
+        contextName: String
+    ) async throws -> [String] {
+        var failures: [String] = []
+        guard let sc0 = spec.scenarios.first,
+              let inputPhase = sc0.phases.first(where: { $0.name == "input" }),
+              let procPhase = sc0.phases.first(where: { $0.name == "process" }),
+              let resPhase = sc0.phases.first(where: { $0.name == "result" })
+        else { return failures }
+
+        let composeMidT = max(inputPhase.startMs + 100.0, inputPhase.endMs - 450.0)
+        let procLoadingT = min(procPhase.endMs - 40.0, procPhase.startMs + 160.0)
+        let finalSettledT = max(resPhase.startMs + 300.0, sc0.durationMs - 1100.0)
+
+        let probeJSON = try await evalString(webView: webView, script: """
+        (() => {
+          const parseRGBA = (s) => {
+            const m = (s || "").match(/rgba?\\(([^)]+)\\)/);
+            if (!m) return { r: 0, g: 0, b: 0, a: 0 };
+            const p = m[1].split(",").map(v => Number(v.trim()));
+            return { r: p[0] || 0, g: p[1] || 0, b: p[2] || 0, a: p.length >= 4 ? p[3] : 1 };
+          };
+          const vis = (el) => {
+            if (!el) return false;
+            let cur = el;
+            while (cur && cur.nodeType === 1) {
+              const st = getComputedStyle(cur);
+              if (st.display === "none" || Number(st.opacity) <= 0.1) return false;
+              cur = cur.parentElement;
+            }
+            return true;
+          };
+
+          // 1. Idle (560ms): inset hairlines, icon-anchored .k-app-dot, styled scrubber
+          window.__KOORO_FLOW__.seek(0, 560);
+          const launcher = document.querySelector(".kooro-launcher");
+          const badHairlineWidths = [];
+          if (launcher) {
+            launcher.querySelectorAll(".k-divider, .k-hairline").forEach(el => {
+              if (vis(el)) {
+                const w = el.getBoundingClientRect().width;
+                if (w > 544.5) badHairlineWidths.push(Math.round(w));
+              }
+            });
+          }
+          const appDots = Array.from(document.querySelectorAll(".k-idle-tray .k-app-dot")).filter(vis);
+          const badAppDotOffsets = [];
+          appDots.forEach(dot => {
+            const row = dot.closest(".k-row, .k-tray-row") || dot.parentElement;
+            const icon = row ? row.querySelector(".k-squircle-icon, .k-row-icon") : null;
+            if (!icon) {
+              badAppDotOffsets.push("missing-icon-sibling");
+              return;
+            }
+            const dr = dot.getBoundingClientRect();
+            const ir = icon.getBoundingClientRect();
+            if (dr.left > ir.right + 5 || Math.abs(dr.right - ir.right) > 7 || Math.abs(dr.bottom - ir.bottom) > 7) {
+              badAppDotOffsets.push("dot(" + Math.round(dr.left) + "," + Math.round(dr.bottom) + ")vsIcon(" + Math.round(ir.right) + "," + Math.round(ir.bottom) + ")");
+            }
+          });
+          let hasUnstyledRangeInput = false;
+          document.querySelectorAll('input[type="range"]').forEach(el => {
+            const st = getComputedStyle(el);
+            const wa = (st.webkitAppearance || "").toLowerCase();
+            const ap = (st.appearance || "").toLowerCase();
+            if (wa !== "none" && ap !== "none") hasUnstyledRangeInput = true;
+          });
+
+          // 2. Compose (composeMidT): single .k-route-track, neutral active pill, sole prominent blue CTA (.k-send-circle)
+          window.__KOORO_FLOW__.seek(0, \(composeMidT));
+          const track = document.querySelector(".k-route-track");
+          const hasRouteTrack = !!(track && vis(track) && track.querySelectorAll(".k-route-opt").length >= 2);
+          const trackSt = track ? getComputedStyle(track) : null;
+          const routeTrackRadius = trackSt ? (parseFloat(trackSt.borderTopLeftRadius) || 0) : 0;
+          const routeTrackAlpha = trackSt ? parseRGBA(trackSt.backgroundColor).a : 0;
+          const activeRoute = document.querySelector(".k-route-track .k-route-slider") || document.querySelector(".k-route-opt.active");
+          const activeRouteRGBA = activeRoute ? parseRGBA(getComputedStyle(activeRoute).backgroundColor) : { r: 0, g: 0, b: 0, a: 0 };
+          const activeRouteBlueDiff = Math.max(Math.abs(activeRouteRGBA.b - activeRouteRGBA.r), Math.abs(activeRouteRGBA.g - activeRouteRGBA.r));
+
+          let prominentBlueControlCount = 0;
+          let sendCircleIsSoleBlue = true;
+          if (launcher) {
+            const seen = new Set();
+            launcher.querySelectorAll(".k-route-track, .k-route-opt, .k-route-slider, .k-menu-pill, .k-send-circle, .k-clipboard-pill, button").forEach(el => {
+              if (seen.has(el) || !vis(el)) return;
+              seen.add(el);
+              const c = parseRGBA(getComputedStyle(el).backgroundColor);
+              if (c.b - c.r > 55 && c.a > 0.45) {
+                prominentBlueControlCount++;
+                if (!el.classList.contains("k-send-circle")) sendCircleIsSoleBlue = false;
+              }
+            });
+          }
+
+          // 3. Loading (procLoadingT): exact 4 nodes, node 3 accentSky, footer <kbd> [⌘.] 停止
+          window.__KOORO_FLOW__.seek(0, \(procLoadingT));
+          const loader = Array.from(document.querySelectorAll(".k-grok-loader")).find(vis) || null;
+          const gNodes = loader ? Array.from(loader.querySelectorAll(".k-grok-node")) : [];
+          const loadingGrokNodeCount = gNodes.length;
+          const n3c = gNodes[3] ? parseRGBA(getComputedStyle(gNodes[3]).backgroundColor) : { r: 0, g: 0, b: 0, a: 0 };
+          const n0c = gNodes[0] ? parseRGBA(getComputedStyle(gNodes[0]).backgroundColor) : { r: 0, g: 0, b: 0, a: 0 };
+          const footerEl = document.querySelector(".kooro-stage-footer");
+          const loadingKbdEls = (footerEl && vis(footerEl)) ? Array.from(footerEl.querySelectorAll("kbd")).filter(vis) : [];
+          const loadingFooterKbdTexts = loadingKbdEls.map(k => (k.textContent || "").trim());
+          const loadingFooterText = (footerEl && vis(footerEl)) ? (footerEl.textContent || "").trim() : "";
+
+          // 4. Settled (finalSettledT): multi-turn sparkle vs single mascot, capsule citations left keycap, <kbd> footer, inset composer/footer widths
+          window.__KOORO_FLOW__.seek(0, \(finalSettledT));
+          const settledKbdEls = (footerEl && vis(footerEl)) ? Array.from(footerEl.querySelectorAll("kbd")).filter(vis) : [];
+          const settledFooterKbdTexts = settledKbdEls.map(k => (k.textContent || "").trim());
+          const settledFooterText = (footerEl && vis(footerEl)) ? (footerEl.textContent || "").trim() : "";
+          const badFooterKbdStyles = [];
+          settledKbdEls.forEach(k => {
+            const st = getComputedStyle(k);
+            const r = parseFloat(st.borderTopLeftRadius) || 0;
+            const a = parseRGBA(st.backgroundColor).a;
+            if (r < 3.5 || r > 7.5 || a < 0.05) {
+              badFooterKbdStyles.push((k.textContent || "") + "(r=" + r + ",a=" + a.toFixed(2) + ")");
+            }
+          });
+          const settledFooterWidth = (footerEl && vis(footerEl)) ? footerEl.getBoundingClientRect().width : 0;
+          const followEl = document.querySelector(".k-followup-composer");
+          const followupWidth = (followEl && vis(followEl)) ? followEl.getBoundingClientRect().width : 0;
+
+          const turns = Array.from(document.querySelectorAll(".k-fast-stage .k-turn")).filter(vis);
+          const turn1Sparkle = turns[0] ? turns[0].querySelector(".k-turn-sparkle svg") : null;
+          const turn1HasVisibleSparkle = !!(turn1Sparkle && vis(turn1Sparkle));
+          const turn1Mascots = turns[0] ? Array.from(turns[0].querySelectorAll(".kooro-mascot-canvas")).filter(vis).length : 0;
+          const turn2Mascots = turns[1] ? Array.from(turns[1].querySelectorAll(".kooro-mascot-canvas")).filter(vis).length : 0;
+
+          const cites = Array.from(document.querySelectorAll(".k-fast-stage .k-cite-pill")).filter(vis);
+          const badCitationShapes = [];
+          cites.forEach((pill, i) => {
+            const pst = getComputedStyle(pill);
+            const pr = parseFloat(pst.borderTopLeftRadius) || 0;
+            if (pr < 11.0) badCitationShapes.push("pill[" + i + "]r=" + pr);
+            const kbd = pill.querySelector(".k-keycap-badge");
+            const title = pill.querySelector(".k-cite-title, .k-cite-text") || pill.querySelector("span:not(.k-keycap-badge)");
+            if (!kbd || !title) {
+              badCitationShapes.push("pill[" + i + "]missingKeycapOrTitle");
+            } else {
+              const kr = kbd.getBoundingClientRect();
+              const tr = title.getBoundingClientRect();
+              if (kr.right > tr.left + 2.0) badCitationShapes.push("pill[" + i + "]keycapNotLeft");
+            }
+          });
+
+          const settledBubble = document.querySelector(".k-fast-stage .k-user-bubble");
+          const settledBubbleRect = (settledBubble && vis(settledBubble)) ? settledBubble.getBoundingClientRect() : null;
+          const settledFooterRect = (footerEl && vis(footerEl)) ? footerEl.getBoundingClientRect() : null;
+          const lrSettled = launcher ? launcher.getBoundingClientRect() : null;
+          const settledBubbleTopOffset = (settledBubbleRect && lrSettled) ? (settledBubbleRect.top - lrSettled.top) : -1;
+          const settledBubbleRightOffset = (settledBubbleRect && lrSettled) ? (lrSettled.right - settledBubbleRect.right) : -1;
+          const settledFooterBottomOffset = (settledFooterRect && lrSettled) ? (lrSettled.bottom - settledFooterRect.bottom) : -1;
+
+          const fInput = document.querySelector(".k-followup-input");
+          const fPh = followEl ? followEl.querySelector(".k-placeholder") : null;
+          const followupInputFontSize = fInput ? getComputedStyle(fInput).fontSize : "";
+          const followupPlaceholderFontSize = fPh ? getComputedStyle(fPh).fontSize : "";
+          const fSendSel = ".k-followup-send, .k-followup-composer .k-send-circle";
+          const fSendSettled = document.querySelector(fSendSel);
+          const followupSendHiddenWhenEmpty = !fSendSettled || !vis(fSendSettled);
+
+          // 5. Idle geometry metrics (top hairline at 58px, 46px agent vs 36px app rows, unified left text spine)
+          window.__KOORO_FLOW__.seek(0, 560);
+          const lrIdle = launcher ? launcher.getBoundingClientRect() : null;
+          const topHair = launcher ? Array.from(launcher.querySelectorAll(".k-divider, .k-hairline")).find(el => vis(el) && !el.classList.contains("k-tray-sep")) : null;
+          const hairlineTopOffset = (topHair && lrIdle) ? (topHair.getBoundingClientRect().top - lrIdle.top) : -1;
+          const visIdleRows = Array.from(document.querySelectorAll(".k-idle-tray .k-row")).filter(vis);
+          const agentRowHeights = [];
+          const appRowHeights = [];
+          const rowTitleLeftOffsets = [];
+          const leadingIconWidths = [];
+          let lastTrayRowBottomOffset = 0;
+          if (lrIdle) {
+            visIdleRows.forEach(row => {
+              const rr = row.getBoundingClientRect();
+              lastTrayRowBottomOffset = Math.max(lastTrayRowBottomOffset, rr.bottom - lrIdle.top);
+              const isAgent = !!row.querySelector(".k-row-sub");
+              if (isAgent) agentRowHeights.push(Math.round(rr.height * 10) / 10);
+              else appRowHeights.push(Math.round(rr.height * 10) / 10);
+              const titleEl = row.querySelector(".k-row-title");
+              if (titleEl) rowTitleLeftOffsets.push(Math.round((titleEl.getBoundingClientRect().left - lrIdle.left) * 10) / 10);
+              const iconEl = row.querySelector(".k-status-icon, .k-squircle-icon, .k-row-icon");
+              if (iconEl) leadingIconWidths.push(Math.round(iconEl.getBoundingClientRect().width * 10) / 10);
+            });
+          }
+          const clipPill = document.querySelector(".kooro-clipboard-pill");
+          const hasSplitClipboardShortcut = !!(clipPill && clipPill.querySelectorAll("span").length >= 2);
+
+          // 6. 1-Char Empty Match card anatomy (same 58px hairline + 46px top-aligned concentric card + magnifyingglass tile + ask pill)
+          let oneCharSeekMs = -1;
+          const specRef = window.__KOORO_FLOW__.getSpec();
+          const inPh0 = specRef.scenarios[0].phases.find(p => p.name === "input");
+          const qInput = document.querySelector(".kooro-search-input");
+          if (inPh0 && qInput) {
+            for (let tm = inPh0.startMs; tm <= inPh0.endMs; tm += 45) {
+              window.__KOORO_FLOW__.seek(0, tm);
+              if ((qInput.textContent || "").length === 1) { oneCharSeekMs = tm; break; }
+            }
+          }
+          let emptyStateHairlineTopOffset = -1;
+          let hasEmptyCard = false;
+          let emptyCardTopOffset = -1;
+          let emptyCardHeight = 0;
+          let emptyCardWidth = 0;
+          let emptyCardRadius = 0;
+          let emptyCardBgAlpha = 0;
+          let emptyCardHasTile = false;
+          let emptyCardHasAskPill = false;
+          let emptyCardAskPillHeight = 0;
+          if (oneCharSeekMs >= 0 && launcher) {
+            window.__KOORO_FLOW__.seek(0, oneCharSeekMs);
+            const lrEmp = launcher.getBoundingClientRect();
+            const empHair = Array.from(launcher.querySelectorAll(".k-divider, .k-hairline")).find(el => vis(el) && !el.classList.contains("k-tray-sep"));
+            emptyStateHairlineTopOffset = empHair ? (empHair.getBoundingClientRect().top - lrEmp.top) : -1;
+            const eCard = document.querySelector(".k-empty-card");
+            if (eCard && vis(eCard)) {
+              hasEmptyCard = true;
+              const ecr = eCard.getBoundingClientRect();
+              const ecst = getComputedStyle(eCard);
+              emptyCardTopOffset = ecr.top - lrEmp.top;
+              emptyCardHeight = ecr.height;
+              emptyCardWidth = ecr.width;
+              emptyCardRadius = parseFloat(ecst.borderTopLeftRadius) || 0;
+              emptyCardBgAlpha = parseRGBA(ecst.backgroundColor).a;
+              const tile = eCard.querySelector(".k-empty-tile, .k-squircle-icon, .k-row-icon");
+              emptyCardHasTile = !!(tile && vis(tile) && tile.getBoundingClientRect().width >= 22);
+              const askPill = Array.from(eCard.querySelectorAll(".k-action-pill, .k-empty-ask")).find(el => vis(el) && (el.textContent || "").includes("提问"));
+              if (askPill) {
+                emptyCardHasAskPill = true;
+                emptyCardAskPillHeight = askPill.getBoundingClientRect().height;
+              }
+            }
+          }
+
+          // 7. 2-Row Compose symmetry & Row 2 native control height/alignment (composeMidT)
+          window.__KOORO_FLOW__.seek(0, \(composeMidT));
+          const lrComp = launcher ? launcher.getBoundingClientRect() : null;
+          const r1El = document.querySelector(".k-well-row1");
+          const r2El = document.querySelector(".kooro-agent-row2");
+          const composeTopMargin = (r1El && lrComp) ? (r1El.getBoundingClientRect().top - lrComp.top) : -1;
+          const composeBottomMargin = (r2El && lrComp) ? (lrComp.bottom - r2El.getBoundingClientRect().bottom) : -1;
+          const composeMenuPillHeights = Array.from(document.querySelectorAll(".kooro-agent-row2 .k-menu-pill")).filter(vis).map(el => el.getBoundingClientRect().height);
+          const composeRouteTrackHeight = (track && vis(track)) ? track.getBoundingClientRect().height : 0;
+          const sendCompEl = document.querySelector(".kooro-agent-row2 .k-send-circle");
+          const composeSendCircleSize = (sendCompEl && vis(sendCompEl)) ? sendCompEl.getBoundingClientRect().height : 0;
+          const row2CenterYs = [];
+          [track, ...Array.from(document.querySelectorAll(".kooro-agent-row2 .k-menu-pill")), sendCompEl].forEach(el => {
+            if (el && vis(el)) {
+              const r = el.getBoundingClientRect();
+              row2CenterYs.push(r.top + r.height * 0.5);
+            }
+          });
+          const composeRow2CenterSpread = row2CenterYs.length >= 2 ? (Math.max(...row2CenterYs) - Math.min(...row2CenterYs)) : 99;
+
+          // 8. Follow-up typing send CTA check inside Turn 2 typing window
+          let followupHasSendWhileTyping = false;
+          const resPh0 = specRef.scenarios[0].phases.find(p => p.name === "result");
+          if (resPh0 && fInput) {
+            for (let tm = resPh0.startMs + 200; tm <= specRef.scenarios[0].durationMs - 600; tm += 140) {
+              window.__KOORO_FLOW__.seek(0, tm);
+              if ((fInput.textContent || "").trim().length >= 2) {
+                const fsEl = document.querySelector(fSendSel);
+                if (fsEl && vis(fsEl) && fsEl.getBoundingClientRect().width >= 20) {
+                  const fc = parseRGBA(getComputedStyle(fsEl).backgroundColor);
+                  if (fc.b - fc.r > 55 && fc.a > 0.45) followupHasSendWhileTyping = true;
+                }
+                break;
+              }
+            }
+          }
+
+          return JSON.stringify({
+            badHairlineWidths,
+            visibleAppDotCount: appDots.length,
+            badAppDotOffsets,
+            hasUnstyledRangeInput,
+            hasRouteTrack,
+            routeTrackRadius,
+            routeTrackAlpha,
+            activeRouteBlueDiff,
+            activeRouteAlpha: activeRouteRGBA.a,
+            prominentBlueControlCount,
+            sendCircleIsSoleBlue,
+            loadingGrokNodeCount,
+            grokNode3BlueDiff: n3c.b - n3c.r,
+            grokNode0NeutralDiff: Math.abs(n0c.b - n0c.r),
+            loadingFooterKbdTexts,
+            loadingFooterText,
+            loadingFooterHasWrongOptionReturn: loadingFooterText.includes("⌥↵"),
+            settledFooterKbdTexts,
+            badFooterKbdStyles,
+            settledFooterHasWrongOptionReturn: settledFooterText.includes("⌥↵"),
+            settledFooterWidth,
+            followupWidth,
+            visibleTurnCount: turns.length,
+            turn1HasVisibleSparkle,
+            turn1VisibleMascotCount: turn1Mascots,
+            turn2VisibleMascotCount: turn2Mascots,
+            visibleCitationCount: cites.length,
+            badCitationShapes,
+            hairlineTopOffset,
+            agentRowHeights,
+            appRowHeights,
+            rowTitleLeftOffsets,
+            leadingIconWidths,
+            lastTrayRowBottomOffset,
+            hasSplitClipboardShortcut,
+            emptyStateHairlineTopOffset,
+            hasEmptyCard,
+            emptyCardTopOffset,
+            emptyCardHeight,
+            emptyCardWidth,
+            emptyCardRadius,
+            emptyCardBgAlpha,
+            emptyCardHasTile,
+            emptyCardHasAskPill,
+            emptyCardAskPillHeight,
+            composeTopMargin,
+            composeBottomMargin,
+            composeMenuPillHeights,
+            composeRouteTrackHeight,
+            composeSendCircleSize,
+            composeRow2CenterSpread,
+            settledBubbleTopOffset,
+            settledBubbleRightOffset,
+            settledFooterBottomOffset,
+            followupInputFontSize,
+            followupPlaceholderFontSize,
+            followupHasSendWhileTyping,
+            followupSendHiddenWhenEmpty
+          });
+        })()
+        """)
+        let probe = try JSONDecoder().decode(AnatomyProbeSnapshot.self, from: Data(probeJSON.utf8))
+
+        if !probe.badHairlineWidths.isEmpty {
+            failures.append("[\(contextName)] G-23.C Hairlines inside .kooro-launcher must be 14px inset (width <= 544px, got \(probe.badHairlineWidths))")
+        }
+        if probe.settledFooterWidth > 544.5 || probe.followupWidth > 544.5 {
+            failures.append(String(format: "[\(contextName)] G-23.C .k-followup-composer (%.1fpx) and .kooro-stage-footer (%.1fpx) must inset horizontal border-top <= 544px away from curved shell walls", probe.followupWidth, probe.settledFooterWidth))
+        }
+        if probe.visibleAppDotCount < 1 {
+            failures.append("[\(contextName)] G-23.C Idle tray missing running green .k-app-dot badge anchored to app tile")
+        }
+        if !probe.badAppDotOffsets.isEmpty {
+            failures.append("[\(contextName)] G-23.C .k-app-dot must anchor bottom-right on .k-squircle-icon (not floating in row): \(probe.badAppDotOffsets)")
+        }
+        if probe.hasUnstyledRangeInput {
+            failures.append("[\(contextName)] G-23.C Timeline <input type='range'> uses unstyled browser chrome; set appearance: none custom dark track/thumb")
+        }
+        if !probe.hasRouteTrack || probe.routeTrackRadius < 10.0 || probe.routeTrackAlpha < 0.04 {
+            failures.append("[\(contextName)] G-23.C Row 2 route pills must wrap inside one outer .k-route-track capsule (radius >= 10px, alpha >= 0.04)")
+        }
+        if probe.activeRouteAlpha < 0.08 || probe.activeRouteBlueDiff > 18.0 {
+            failures.append(String(format: "[\(contextName)] G-23.C Active route pill must use neutral translucent pillActiveBg (alpha=%.2f, blueDiff=%.1f), never #007AFF blue", probe.activeRouteAlpha, probe.activeRouteBlueDiff))
+        }
+        if probe.prominentBlueControlCount != 1 || !probe.sendCircleIsSoleBlue {
+            failures.append("[\(contextName)] G-23.C .kooro-launcher allows strictly 1 prominent blue CTA (.k-send-circle), found \(probe.prominentBlueControlCount) (soleSend=\(probe.sendCircleIsSoleBlue))")
+        }
+        if probe.loadingGrokNodeCount != 4 {
+            failures.append("[\(contextName)] G-23.C FastGrokLoadingPulseView must contain exact 4 .k-grok-node dots (got \(probe.loadingGrokNodeCount))")
+        }
+        if probe.grokNode3BlueDiff < 35.0 || probe.grokNode0NeutralDiff > 24.0 {
+            failures.append(String(format: "[\(contextName)] G-23.C Grok loader 4th node must use accentSky blue-cyan tint (b-r=%.1f >= 35) while nodes 0..2 stay neutral (diff=%.1f <= 24)", probe.grokNode3BlueDiff, probe.grokNode0NeutralDiff))
+        }
+        if probe.loadingFooterKbdTexts.count < 3 || !probe.loadingFooterKbdTexts.contains("⌘.") || !probe.loadingFooterText.contains("停止") || probe.loadingFooterHasWrongOptionReturn {
+            failures.append("[\(contextName)] G-23.C Loading footer must render <kbd> [⌘.] 停止, [Esc] 返回, [⌘K] 更多 (got \(probe.loadingFooterKbdTexts) / '\(probe.loadingFooterText)')")
+        }
+        if probe.settledFooterKbdTexts.count < 4 || !probe.settledFooterKbdTexts.contains("⌘S") || !probe.settledFooterKbdTexts.contains("⌘↵") || probe.settledFooterHasWrongOptionReturn || !probe.badFooterKbdStyles.isEmpty {
+            failures.append("[\(contextName)] G-23.C Settled StageKeycapFooterBar must render <kbd> badges (⌘S, ⇧⌘C, ⌘↵, Esc, ⌘K; zero ⌥↵), got kbds=\(probe.settledFooterKbdTexts) badStyles=\(probe.badFooterKbdStyles)")
+        }
+        if sc0.expectsFollowUpTurn == true {
+            if probe.visibleTurnCount < 2 || !probe.turn1HasVisibleSparkle || probe.turn1VisibleMascotCount != 0 || probe.turn2VisibleMascotCount != 1 {
+                failures.append("[\(contextName)] G-23.C Multi-turn follow-up must swap Turn 1 avatar to .k-turn-sparkle SVG and show sole live Mascot on Turn 2 (turns=\(probe.visibleTurnCount), t1Sparkle=\(probe.turn1HasVisibleSparkle), t1Mascots=\(probe.turn1VisibleMascotCount), t2Mascots=\(probe.turn2VisibleMascotCount))")
+            }
+        }
+        if probe.visibleCitationCount > 0 && !probe.badCitationShapes.isEmpty {
+            failures.append("[\(contextName)] G-23.C Citation pills must be full Capsule (r >= 11px) with left <span class='k-keycap-badge'>: \(probe.badCitationShapes)")
+        }
+
+        // G-25.B: Canonical SwiftUI Subview Coordinate & Multi-Turn Follow-Up Parity
+        if probe.hairlineTopOffset < 54.0 || probe.hairlineTopOffset > 62.5 {
+            failures.append(String(format: "[\(contextName)] G-25.B Idle top hairline Y offset %.1fpx outside canonical SwiftUI 58.0px (54..62.5px)", probe.hairlineTopOffset))
+        }
+        if probe.agentRowHeights.count < 2 || probe.agentRowHeights.contains(where: { $0 < 43.0 || $0 > 49.0 }) {
+            failures.append("[\(contextName)] G-25.B Two-line agent tray rows must match canonical 46pt height (43..49px, got \(probe.agentRowHeights))")
+        }
+        if probe.appRowHeights.count < 3 || probe.appRowHeights.contains(where: { $0 < 33.5 || $0 > 39.0 }) {
+            failures.append("[\(contextName)] G-25.B App/command tray rows must match canonical 36pt height (33.5..39px, got \(probe.appRowHeights))")
+        }
+        if let minSpine = probe.rowTitleLeftOffsets.min(), let maxSpine = probe.rowTitleLeftOffsets.max() {
+            if (maxSpine - minSpine) > 2.0 || minSpine < 50.0 || maxSpine > 58.5 {
+                failures.append("[\(contextName)] G-25.B Idle row titles must share one unified 54pt left spine across agent + app rows (offsets=\(probe.rowTitleLeftOffsets))")
+            }
+        }
+        if probe.leadingIconWidths.contains(where: { $0 < 22.5 || $0 > 25.5 }) {
+            failures.append("[\(contextName)] G-25.B Idle leading status/app icon containers must stay unified at 24px (got \(probe.leadingIconWidths))")
+        }
+        if probe.lastTrayRowBottomOffset < 332.0 {
+            failures.append(String(format: "[\(contextName)] G-25.B Idle 368px tray bottom-most row ends at %.1fpx leaving blank void (< 332px)", probe.lastTrayRowBottomOffset))
+        }
+        if !probe.hasSplitClipboardShortcut {
+            failures.append("[\(contextName)] G-25.B .kooro-clipboard-pill must separate label ('剪贴板') and monospaced hotkey ('⇧⌘V') spans")
+        }
+
+        if probe.emptyStateHairlineTopOffset < 54.0 || probe.emptyStateHairlineTopOffset > 62.5 {
+            failures.append(String(format: "[\(contextName)] G-25.B 1-char emptyAppMatchView must keep top hairline visible at ~58px (got %.1fpx)", probe.emptyStateHairlineTopOffset))
+        }
+        if !probe.hasEmptyCard
+            || probe.emptyCardTopOffset < 61.0 || probe.emptyCardTopOffset > 71.0
+            || probe.emptyCardHeight < 43.0 || probe.emptyCardHeight > 49.0
+            || probe.emptyCardWidth < 538.0 || probe.emptyCardWidth > 548.0
+            || probe.emptyCardRadius < 12.5 || probe.emptyCardRadius > 15.5
+            || probe.emptyCardBgAlpha < 0.04 || probe.emptyCardBgAlpha > 0.16
+            || !probe.emptyCardHasTile || !probe.emptyCardHasAskPill
+            || probe.emptyCardAskPillHeight < 20.0 || probe.emptyCardAskPillHeight > 24.5
+        {
+            failures.append(String(format: "[\(contextName)] G-25.B 1-char emptyAppMatchView must render top-aligned 46x544px R=14 concentric .k-empty-card (top=%.1f, size=%.0fx%.0f, r=%.1f, alpha=%.2f, tile=%@, askPill=%@/h=%.1f)", probe.emptyCardTopOffset, probe.emptyCardWidth, probe.emptyCardHeight, probe.emptyCardRadius, probe.emptyCardBgAlpha, "\(probe.emptyCardHasTile)", "\(probe.emptyCardHasAskPill)", probe.emptyCardAskPillHeight))
+        }
+
+        if probe.composeTopMargin < 15.0 || probe.composeTopMargin > 21.0
+            || probe.composeBottomMargin < 15.0 || probe.composeBottomMargin > 21.5
+            || abs(probe.composeTopMargin - probe.composeBottomMargin) > 3.5
+        {
+            failures.append(String(format: "[\(contextName)] G-25.B 102px compose must have symmetric ~18pt top/bottom margins (top=%.1fpx, bottom=%.1fpx)", probe.composeTopMargin, probe.composeBottomMargin))
+        }
+        if probe.composeRouteTrackHeight < 24.5 || probe.composeRouteTrackHeight > 27.5
+            || probe.composeMenuPillHeights.contains(where: { $0 < 24.5 || $0 > 27.5 })
+            || probe.composeSendCircleSize < 23.0 || probe.composeSendCircleSize > 26.5
+            || probe.composeRow2CenterSpread > 1.8
+        {
+            failures.append(String(format: "[\(contextName)] G-25.B Compose Row 2 pills must match canonical 26pt height & vertical centering (track=%.1f, menus=%@, send=%.1f, spread=%.1f)", probe.composeRouteTrackHeight, "\(probe.composeMenuPillHeights)", probe.composeSendCircleSize, probe.composeRow2CenterSpread))
+        }
+
+        if probe.settledBubbleTopOffset < 12.0 || probe.settledBubbleTopOffset > 18.0
+            || probe.settledBubbleRightOffset < 12.0 || probe.settledBubbleRightOffset > 18.0
+            || probe.settledFooterBottomOffset < 6.0 || probe.settledFooterBottomOffset > 14.0
+        {
+            failures.append(String(format: "[\(contextName)] G-25.B Fast stage outer spacing must stay concentric (bubbleTop=%.1f, bubbleRight=%.1f, footerBottom=%.1f)", probe.settledBubbleTopOffset, probe.settledBubbleRightOffset, probe.settledFooterBottomOffset))
+        }
+        if probe.followupInputFontSize != "15.5px" || probe.followupPlaceholderFontSize != "15.5px" {
+            failures.append("[\(contextName)] G-25.B .k-followup-input ('\(probe.followupInputFontSize)') and placeholder ('\(probe.followupPlaceholderFontSize)') must both equal 15.5px matching LauncherSearchWellView")
+        }
+        if sc0.expectsFollowUpTurn == true && (!probe.followupHasSendWhileTyping || !probe.followupSendHiddenWhenEmpty) {
+            failures.append("[\(contextName)] G-25.B Follow-up composer must show sole #0A84FF circular send button during active typing (whileTyping=\(probe.followupHasSendWhileTyping)) and hide when empty (hiddenEmpty=\(probe.followupSendHiddenWhenEmpty))")
+        }
+
+        return failures
+    }
+
+    private static func auditResponsiveViewportAndLayout(
+        webView: WKWebView,
+        contextName: String
+    ) async throws -> [String] {
+        var failures: [String] = []
+        let origFrame = webView.frame
+        defer { webView.frame = origFrame }
+
+        webView.frame = NSRect(x: 0, y: 0, width: 620, height: 640)
+        _ = try await evalString(webView: webView, script: "window.dispatchEvent(new Event('resize')); window.__KOORO_FLOW__.seek(0, 560); 'ok'")
+        try? await Task.sleep(for: .milliseconds(50))
+
+        let json = try await evalString(webView: webView, script: """
+        (() => {
+          const stg = document.querySelector(".proto-stage");
+          const cvs = document.querySelector(".kooro-liquid-glass-canvas");
+          const l = document.querySelector(".kooro-launcher");
+          const stR = stg ? stg.getBoundingClientRect() : { width: 0, height: 0 };
+          const lR = l ? l.getBoundingClientRect() : { width: 0, left: 0 };
+          return JSON.stringify({
+            stageWidth: stR.width,
+            stageHeight: stR.height,
+            canvasAttrWidth: cvs ? cvs.width : 0,
+            canvasAttrHeight: cvs ? cvs.height : 0,
+            launcherWidth: lR.width,
+            launcherLeft: lR.left,
+            scrollOverflowX: document.documentElement.scrollWidth - window.innerWidth
+          });
+        })()
+        """)
+        if let snap = try? JSONDecoder().decode(ResponsiveAuditSnapshot.self, from: Data(json.utf8)),
+           snap.stageWidth > 0, snap.stageHeight > 0
+        {
+            let ratioX = snap.canvasAttrWidth / snap.stageWidth
+            let ratioY = snap.canvasAttrHeight / snap.stageHeight
+            if abs(ratioX - ratioY) > 0.04 {
+                failures.append(String(format: "[\(contextName)] G-25.C WebGL canvas backing resolution must stay isotropic across responsive widths (ratioX=%.2f vs ratioY=%.2f at 620px; hardcoded canvas dims cause warping)", ratioX, ratioY))
+            }
+            if snap.launcherWidth < 558.5 || snap.launcherWidth > 561.5 {
+                failures.append("[\(contextName)] G-25.C .kooro-launcher width must remain 560px at 620px viewport (got \(snap.launcherWidth)px)")
+            }
+            if snap.scrollOverflowX > 2.0 {
+                failures.append("[\(contextName)] G-25.C Prototype overflows horizontally at 620px width (overflow=\(snap.scrollOverflowX)px)")
+            }
+        }
+
+        webView.frame = origFrame
+        _ = try await evalString(webView: webView, script: "window.dispatchEvent(new Event('resize')); window.__KOORO_FLOW__.seek(0, 560); 'ok'")
+        try? await Task.sleep(for: .milliseconds(35))
+        return failures
+    }
+
+    private static func dumpPrototypeFrames(
+        webView: WKWebView,
+        spec: FlowSpec,
+        outputDir: String
+    ) async throws {
+        guard let sc0 = spec.scenarios.first,
+              let inputPhase = sc0.phases.first(where: { $0.name == "input" }),
+              let procPhase = sc0.phases.first(where: { $0.name == "process" }),
+              let resPhase = sc0.phases.first(where: { $0.name == "result" })
+        else { return }
+
+        let outURL = URL(fileURLWithPath: outputDir, isDirectory: true)
+        try FileManager.default.createDirectory(at: outURL, withIntermediateDirectories: true)
+
+        let oneCharStr = try await evalString(webView: webView, script: """
+        (() => {
+          const q = document.querySelector(".kooro-search-input");
+          for (let tm = \(inputPhase.startMs); tm <= \(inputPhase.endMs); tm += 45) {
+            window.__KOORO_FLOW__.seek(0, tm);
+            if (q && (q.textContent || "").length === 1) return String(tm);
+          }
+          return String(\(inputPhase.startMs + 250));
+        })()
+        """)
+        let oneCharMs = Double(oneCharStr) ?? (inputPhase.startMs + 250.0)
+
+        let followTypingStr = try await evalString(webView: webView, script: """
+        (() => {
+          const fi = document.querySelector(".k-followup-input");
+          for (let tm = \(resPhase.startMs + 200); tm <= \(sc0.durationMs - 600); tm += 140) {
+            window.__KOORO_FLOW__.seek(0, tm);
+            if (fi && (fi.textContent || "").trim().length >= 5) return String(tm);
+          }
+          return String(\(resPhase.startMs + 1400));
+        })()
+        """)
+        let followTypingMs = Double(followTypingStr) ?? (resPhase.startMs + 1400.0)
+
+        let frames: [(name: String, scIdx: Int, tMs: Double, width: Double?)] = [
+            ("01-idle-368.png", 0, 560.0, nil),
+            ("02-onechar-empty-368.png", 0, oneCharMs, nil),
+            ("03-compose-102.png", 0, max(inputPhase.startMs + 100.0, inputPhase.endMs - 450.0), nil),
+            ("04-grok-pretoken-wave.png", 0, min(procPhase.endMs - 40.0, procPhase.startMs + 220.0), nil),
+            ("05-streaming-caret.png", 0, min(procPhase.endMs - 220.0, procPhase.startMs + 1450.0), nil),
+            ("06-turn1-settled.png", 0, min(resPhase.endMs - 100.0, resPhase.startMs + 300.0), nil),
+            ("07-followup-typing-send.png", 0, followTypingMs, nil),
+            ("08-turn2-multiturn-settled.png", 0, max(resPhase.startMs + 350.0, sc0.durationMs - 1100.0), nil),
+            ("09-responsive-620w.png", 0, 560.0, 620.0)
+        ]
+        let origFrame = webView.frame
+        for frame in frames {
+            if let customW = frame.width {
+                webView.frame = NSRect(x: 0, y: 0, width: customW, height: origFrame.height)
+                _ = try await evalString(webView: webView, script: "window.dispatchEvent(new Event('resize')); 'ok'")
+            } else if abs(webView.frame.width - origFrame.width) > 1.0 {
+                webView.frame = origFrame
+                _ = try await evalString(webView: webView, script: "window.dispatchEvent(new Event('resize')); 'ok'")
+            }
+            _ = try await evalString(webView: webView, script: "window.__KOORO_FLOW__.seek(\(frame.scIdx), \(frame.tMs)); 'ok'")
+            try? await Task.sleep(for: .milliseconds(55))
+            let img: NSImage = try await withCheckedThrowingContinuation { cont in
+                webView.takeSnapshot(with: nil) { image, err in
+                    if let image {
+                        cont.resume(returning: image)
+                    } else {
+                        cont.resume(throwing: err ?? NSError(domain: "PrototypeFidelityValidator", code: 3))
+                    }
+                }
+            }
+            if let tiff = img.tiffRepresentation,
+               let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:])
+            {
+                try png.write(to: outURL.appendingPathComponent(frame.name))
+            }
+        }
+        webView.frame = origFrame
     }
 
     private static func seekAndProbe(webView: WKWebView, scIdx: Int, timeMs: Double) async throws -> SeekProbeSnapshot {

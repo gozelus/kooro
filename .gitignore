@@ -9,3 +9,5 @@ DerivedData/
 !.agents/hooks.json
 !.agents/rules/
 skills-lock.json
+__pycache__/
+*.pyc

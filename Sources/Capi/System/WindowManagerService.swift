@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import CapiCore
+import Darwin
 import Foundation
 
 /// Outcome of attempting to snap or move an application's window via Accessibility APIs.
@@ -18,6 +19,21 @@ typealias WindowSnapExecutionResult = WindowSnapOutcome
 @MainActor
 final class WindowManagerService {
     static let shared = WindowManagerService()
+
+    private typealias AXUIElementGetWindowFn = @convention(c) (
+        AXUIElement,
+        UnsafeMutablePointer<CGWindowID>
+    ) -> AXError
+
+    /// Runtime-resolved `_AXUIElementGetWindow` (avoids private framework link-time dependencies).
+    private static let axUIElementGetWindowFn: AXUIElementGetWindowFn? = {
+        // Darwin `RTLD_DEFAULT` is `((void *) -2)`.
+        let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)
+        guard let symbol = dlsym(rtldDefault, "_AXUIElementGetWindow") else {
+            return nil
+        }
+        return unsafeBitCast(symbol, to: AXUIElementGetWindowFn.self)
+    }()
 
     private let maxCachedFrames: Int
     private let messagingTimeout: Float = 0.15
@@ -45,6 +61,36 @@ final class WindowManagerService {
         return perform(action, on: targetApp)
     }
 
+    /// Locates the `AXUIElement` corresponding to `windowID` for the process `pid`.
+    func findWindowElement(pid: pid_t, windowID: CGWindowID) -> AXUIElement? {
+        guard AXIsProcessTrusted(), pid > 0, windowID != 0 else {
+            return nil
+        }
+
+        let appElement = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appElement, messagingTimeout)
+
+        if let windows = copyElementArrayAttribute(kAXWindowsAttribute as CFString, from: appElement) {
+            for window in windows {
+                AXUIElementSetMessagingTimeout(window, messagingTimeout)
+                if self.windowID(for: window) == windowID {
+                    return window
+                }
+            }
+        }
+
+        for attribute in [kAXFocusedWindowAttribute as CFString, kAXMainWindowAttribute as CFString] {
+            if let window = copyElementAttribute(attribute, from: appElement) {
+                AXUIElementSetMessagingTimeout(window, messagingTimeout)
+                if self.windowID(for: window) == windowID {
+                    return window
+                }
+            }
+        }
+
+        return nil
+    }
+
     /// Performs `action` on the focused (or main) window of `targetApp`.
     @discardableResult
     func perform(
@@ -63,7 +109,53 @@ final class WindowManagerService {
         let appElement = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(appElement, messagingTimeout)
 
-        guard let (windowElement, currentAXFrame) = resolveTargetWindowAndFrame(for: appElement) else {
+        guard let windowElement = resolveTargetWindow(for: appElement) else {
+            return .noFocusableWindow
+        }
+
+        return perform(action, onWindowElement: windowElement, pid: pid)
+    }
+
+    /// Performs `action` on a specific window identified by `windowID` and owning `pid`.
+    @discardableResult
+    func perform(
+        _ action: WindowSnapAction,
+        onWindowID windowID: CGWindowID,
+        pid: pid_t
+    ) -> WindowSnapOutcome {
+        guard AXIsProcessTrusted() else {
+            return .accessibilityPermissionRequired
+        }
+
+        guard let windowElement = findWindowElement(pid: pid, windowID: windowID) else {
+            return .noFocusableWindow
+        }
+
+        return perform(action, onWindowElement: windowElement, pid: pid)
+    }
+
+    /// Performs `action` directly on a resolved `AXUIElement` window, unminimizing first if needed.
+    @discardableResult
+    func perform(
+        _ action: WindowSnapAction,
+        onWindowElement windowElement: AXUIElement,
+        pid: pid_t
+    ) -> WindowSnapOutcome {
+        guard AXIsProcessTrusted() else {
+            return .accessibilityPermissionRequired
+        }
+
+        AXUIElementSetMessagingTimeout(windowElement, messagingTimeout)
+
+        if copyBoolAttribute(kAXMinimizedAttribute as CFString, from: windowElement) == true {
+            _ = AXUIElementSetAttributeValue(
+                windowElement,
+                kAXMinimizedAttribute as CFString,
+                kCFBooleanFalse
+            )
+        }
+
+        guard let currentAXFrame = readFrame(of: windowElement) else {
             return .noFocusableWindow
         }
 
@@ -172,6 +264,9 @@ final class WindowManagerService {
     }
 
     private func makeCacheKey(pid: pid_t, window: AXUIElement) -> String {
+        if let wid = windowID(for: window) {
+            return "\(pid):wid:\(wid)"
+        }
         let hashToken = String(CFHash(window))
         if let identifier = copyStringAttribute(kAXIdentifierAttribute as CFString, from: window),
            !identifier.isEmpty
@@ -182,6 +277,18 @@ final class WindowManagerService {
     }
 
     // MARK: - Accessibility Resolution
+
+    private func windowID(for element: AXUIElement) -> CGWindowID? {
+        guard let fn = Self.axUIElementGetWindowFn else {
+            return nil
+        }
+        var wid: CGWindowID = 0
+        let error = fn(element, &wid)
+        guard error == .success, wid != 0 else {
+            return nil
+        }
+        return wid
+    }
 
     private func resolveTargetApplication(from targetApp: NSRunningApplication?) -> NSRunningApplication? {
         if let targetApp, !targetApp.isTerminated {
@@ -195,28 +302,28 @@ final class WindowManagerService {
         return nil
     }
 
-    private func resolveTargetWindowAndFrame(
+    private func resolveTargetWindow(
         for appElement: AXUIElement
-    ) -> (AXUIElement, CGRect)? {
+    ) -> AXUIElement? {
         if let focused = copyElementAttribute(kAXFocusedWindowAttribute as CFString, from: appElement) {
             AXUIElementSetMessagingTimeout(focused, messagingTimeout)
-            if let frame = readFrame(of: focused) {
-                return (focused, frame)
+            if readFrame(of: focused) != nil {
+                return focused
             }
         }
 
         if let main = copyElementAttribute(kAXMainWindowAttribute as CFString, from: appElement) {
             AXUIElementSetMessagingTimeout(main, messagingTimeout)
-            if let frame = readFrame(of: main) {
-                return (main, frame)
+            if readFrame(of: main) != nil {
+                return main
             }
         }
 
         if let windows = copyElementArrayAttribute(kAXWindowsAttribute as CFString, from: appElement) {
             for window in windows {
                 AXUIElementSetMessagingTimeout(window, messagingTimeout)
-                if let frame = readFrame(of: window) {
-                    return (window, frame)
+                if readFrame(of: window) != nil {
+                    return window
                 }
             }
         }
@@ -225,6 +332,18 @@ final class WindowManagerService {
     }
 
     // MARK: - Accessibility Attribute Helpers
+
+    private func copyBoolAttribute(
+        _ attribute: CFString,
+        from element: AXUIElement
+    ) -> Bool? {
+        var valueRef: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(element, attribute, &valueRef)
+        guard error == .success, let valueRef, CFGetTypeID(valueRef) == CFBooleanGetTypeID() else {
+            return nil
+        }
+        return CFBooleanGetValue(unsafeDowncast(valueRef, to: CFBoolean.self))
+    }
 
     private func copyElementAttribute(
         _ attribute: CFString,

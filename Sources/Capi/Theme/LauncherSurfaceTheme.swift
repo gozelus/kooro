@@ -380,6 +380,7 @@ struct LauncherPanelSurfaceModifier: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.capiZoom) private var zoom
+    @Namespace private var shellGlassNamespace
 
     func body(content: Content) -> some View {
         let increaseContrast = (contrast == .increased)
@@ -421,23 +422,27 @@ struct LauncherPanelSurfaceModifier: ViewModifier {
         } else if materialStyle == .liquidGlass && !reduceTransparency {
             #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
-                // T1 Native macOS 26 Liquid Glass: single untinted `.regular` glass shell,
-                // system-owned specular lensing and window shadow (P-01, P-02, §3.1, §3.3).
-                content
-                    .clipShape(shape)
-                    .glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
-                    .overlay {
-                        if increaseContrast {
-                            shape
-                                .strokeBorder(resolvedSurface.cardBorderHC, lineWidth: 1)
-                                .allowsHitTesting(false)
+                // T1 Native macOS 26 Liquid Glass: single untinted `.regular` glass shell inside
+                // `GlassEffectContainer` with `glassEffectID` + `.matchedGeometry` morphing (P-01, P-02, §3.1-3.2).
+                GlassEffectContainer(spacing: 16.z(zoom)) {
+                    content
+                        .clipShape(shape)
+                        .glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+                        .glassEffectID("kooro-launcher-shell", in: shellGlassNamespace)
+                        .glassEffectTransition(.matchedGeometry)
+                        .overlay {
+                            if increaseContrast {
+                                shape
+                                    .strokeBorder(resolvedSurface.cardBorderHC, lineWidth: 1)
+                                    .allowsHitTesting(false)
+                            }
                         }
-                    }
-                    .capiContainerShape(cornerRadius: cornerRadius)
-                    .animation(
-                        CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: false),
-                        value: appearanceKey
-                    )
+                }
+                .capiContainerShape(cornerRadius: cornerRadius)
+                .animation(
+                    CapiMotion.standard(reduceMotion: reduceMotion, isSnapshot: false),
+                    value: appearanceKey
+                )
             } else {
                 fallbackVibrancyBody(
                     content: content,

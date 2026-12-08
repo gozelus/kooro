@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var cockpitMeasuredHeight: CGFloat = 468
     private lazy var notificationBannerController = CapiNotificationBannerController()
     private let hotkeyManager = GlobalHotkeyManager()
+    private let windowSwitcherController = WindowSwitcherController()
     private var clipboardMonitor: ClipboardMonitor?
     private var localKeyMonitor: Any?
     private var globalMouseMonitor: Any?
@@ -62,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         model.stopAssistantServices()
         hotkeyManager.teardown()
+        windowSwitcherController.teardown()
         clipboardMonitor?.stop()
         if let monitor = localKeyMonitor {
             NSEvent.removeMonitor(monitor)
@@ -86,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func showPanel(mode: SurfaceMode) {
         guard let panel else { return }
+        windowSwitcherController.setPaused(true)
         cockpitSummonGraceUntilUptime = 0
         panelSummonGraceUntilUptime = ProcessInfo.processInfo.systemUptime + 0.16
         closeCockpitPopover()
@@ -124,6 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         model.mascot.setPanelVisible(false, isSnapshotMode: model.isSnapshotMode, reduceMotion: reduceMotion)
         panel?.dismiss(animated: true, reduceMotion: reduceMotion)
+        windowSwitcherController.setPaused(false)
         if restorePreviousApp,
            let previous = model.previousFrontmostApp,
            !previous.isTerminated
@@ -146,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        windowSwitcherController.retryStartIfTrusted()
         if let panel, panel.isVisible {
             if !panel.isKeyWindow {
                 panel.makeKey()
@@ -293,6 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             reduceMotion: reduceMotion,
             onRecordingHotkey: { [weak self] isRecording in
                 self?.hotkeyManager.setPaused(isRecording)
+                self?.windowSwitcherController.setPaused(isRecording)
             }
         )
         let window = NSWindow(
@@ -474,6 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.handleGlobalWindowSnap(action)
             }
         )
+        windowSwitcherController.configure(preferences: prefs)
     }
 
     private func handleGlobalWindowSnap(_ action: WindowSnapAction) {
@@ -1011,6 +1018,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                if self.windowSwitcherController.isActive,
+                   !self.windowSwitcherController.isPointInsidePanel(NSEvent.mouseLocation)
+                {
+                    self.windowSwitcherController.cancelIfActive()
+                }
                 let now = ProcessInfo.processInfo.systemUptime
                 if self.panel?.isVisible == true, now >= self.panelSummonGraceUntilUptime {
                     self.dismissPanel(restorePreviousApp: false)
@@ -1029,13 +1041,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             object: nil,
             queue: .main
         ) { [weak self] note in
-            let activatedBundleID = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
-                .bundleIdentifier
+            let activatedApp = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let activatedBundleID = activatedApp?.bundleIdentifier
             Task { @MainActor [weak self] in
                 guard let self,
                       let activatedBundleID,
                       activatedBundleID != Bundle.main.bundleIdentifier
                 else { return }
+                self.windowSwitcherController.recordFocusedApplication(activatedApp)
+                self.windowSwitcherController.retryStartIfTrusted()
                 let now = ProcessInfo.processInfo.systemUptime
                 if self.panel?.isVisible == true, now >= self.panelSummonGraceUntilUptime {
                     self.dismissPanel(restorePreviousApp: false)

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-TARGET_HTML="${1:-$ROOT_DIR/.private/kooro-notch-island-agent-flows.html}"
+TARGET_HTML="${1:-$ROOT_DIR/.private/kooro-fast-answer-liquid-glass.html}"
 
 if [[ ! -f "$TARGET_HTML" ]]; then
   echo "PROTOTYPE_FIDELITY_FAIL: file not found: $TARGET_HTML" >&2
@@ -24,8 +24,8 @@ export KOORO_PROTOTYPE_HTML="$ABS_HTML"
 
 if head -c 1 "$ROOT_DIR/Package.swift" >/dev/null 2>&1; then
   cd "$ROOT_DIR"
-  swift test -Xswiftc -warnings-as-errors --filter PrototypeFidelityGateTests
-  swift test -Xswiftc -warnings-as-errors --filter testGateG15_DynamicIslandAndLiveActivitiesHIGCompliance
+  swift test -Xswiftc -warnings-as-errors \
+    --filter "PrototypeFidelityGateTests/testWorkspaceInteractivePrototypesPassFullFidelityAndFlowGate|LiquidGlassComplianceTests/testGateG15_DynamicIslandAndLiveActivitiesHIGCompliance"
 else
   rm -rf /tmp/kooro-proto-test
   mkdir -p /tmp/kooro-proto-test/CapiCoreTests.xctest/Contents/MacOS

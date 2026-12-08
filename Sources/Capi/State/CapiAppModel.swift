@@ -317,6 +317,7 @@ final class CapiAppModel {
     }
     var launcherAgentRoute: LauncherAgentRoute = .fastAnswer
     var fastConversationHistory: [FastConversationTurn] = []
+    var fastTurnGeneration: Int = 0
     var dismissedLauncherTrayEntryIDs: Set<UUID> = []
     var workerSteeringNotes: [UUID: [LauncherSteeringNote]] = [:]
     var cancelledWorkersInStage: [UUID: CockpitActiveWorker] = [:]
@@ -392,6 +393,10 @@ final class CapiAppModel {
     var allLauncherItems: [LauncherItem] = []
     var rankedLauncherItems: [RankedLauncherItem] = []
     var launcherSections: [LauncherSection] = []
+    private var appDirectoryWatcher: AppDirectoryWatcher?
+    private var lastAppDirectoryFingerprint: UInt64 = 0
+    private var appRescanTask: Task<Void, Never>?
+    private var lastEmptyMatchRescanUptime: TimeInterval = 0
     var selectedLauncherIndex: Int = 0 {
         didSet {
             if selectedLauncherIndex != oldValue {
@@ -686,6 +691,17 @@ final class CapiAppModel {
                 try? await Task.sleep(nanoseconds: 43_200_000_000_000)
             }
         }
+
+        // 5. Real-time kernel filesystem watcher on application folders (zero idle polling)
+        if appDirectoryWatcher == nil {
+            let watcher = AppDirectoryWatcher(directories: appScanner.searchDirectories) { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.rescanApplicationsIfChangedAsync(force: true)
+                }
+            }
+            watcher.start()
+            appDirectoryWatcher = watcher
+        }
     }
 
     func stopAssistantServices() {
@@ -694,6 +710,10 @@ final class CapiAppModel {
         isFlushingPanelSize = false
         periodicUpdateTask?.cancel()
         periodicUpdateTask = nil
+        appRescanTask?.cancel()
+        appRescanTask = nil
+        appDirectoryWatcher?.stop()
+        appDirectoryWatcher = nil
         activeTickTask?.cancel()
         activeTickTask = nil
         inlineAnswerTask?.cancel()
@@ -836,6 +856,7 @@ final class CapiAppModel {
             self.launcherStageMode = .idle
             self.launcherAgentRoute = .fastAnswer
             self.fastConversationHistory = []
+            self.fastTurnGeneration = 0
             self.wasAgentIntent = false
             self.measuredLauncherStageHeight = nil
             self.launcherPastedChips = []
@@ -860,6 +881,9 @@ final class CapiAppModel {
             resetInlineAssistantSession()
             refreshRunningStatus()
             recomputeLauncherResults()
+            if !isSnapshotMode {
+                rescanApplicationsIfChangedAsync(force: false)
+            }
         } else {
             self.fileSearchTask?.cancel()
             self.fileSearchTask = nil
@@ -976,7 +1000,10 @@ final class CapiAppModel {
 
             case .fast:
                 let historyExtra = CGFloat(min(fastConversationHistory.count, 2)) * 78.0
-                if assistantInlineMode == .answering && fastConversationHistory.isEmpty {
+                if assistantInlineMode == .answering
+                    && assistantAnswerMarkdown.isEmpty
+                    && fastConversationHistory.isEmpty
+                {
                     return min(maxLauncherH, outerVerticalPadding + searchWellHeight + fastFooterExtra + 96.0)
                 }
                 let lineCount = max(2, min(8, assistantAnswerMarkdown.components(separatedBy: .newlines).count + 1))
@@ -1127,6 +1154,7 @@ final class CapiAppModel {
 
     func scanApplications() {
         let items = appScanner.scan()
+        lastAppDirectoryFingerprint = appScanner.directoryFingerprint()
         self.allLauncherItems = items
         if !isSnapshotMode {
             let urls = items.compactMap(\.bundleURL)
@@ -1135,22 +1163,112 @@ final class CapiAppModel {
         recomputeLauncherResults()
     }
 
+    /// Re-scans application directories off the main thread when filesystem metadata changed (or when `force`
+    /// is set by `AppDirectoryWatcher`), keeping `allLauncherItems` fresh for newly installed apps without restarts.
+    func rescanApplicationsIfChangedAsync(force: Bool = false) {
+        guard !isSnapshotMode else { return }
+        appRescanTask?.cancel()
+        let scanner = appScanner
+        let knownFingerprint = lastAppDirectoryFingerprint
+        appRescanTask = Task.detached(priority: .userInitiated) { [weak self] in
+            guard !Task.isCancelled else { return }
+            let currentFingerprint = scanner.directoryFingerprint()
+            guard force || currentFingerprint != knownFingerprint else { return }
+            let scanned = scanner.scan()
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self, !self.isSnapshotMode else { return }
+                self.lastAppDirectoryFingerprint = currentFingerprint
+                if scanned != self.allLauncherItems {
+                    self.allLauncherItems = scanned
+                    let urls = scanned.compactMap(\.bundleURL)
+                    AppIconCache.shared.prewarm(bundleURLs: urls, synchronousCount: 4)
+                    self.recomputeLauncherResults()
+                }
+            }
+        }
+    }
+
     func refreshRunningStatus() {
         guard !allLauncherItems.isEmpty else { return }
         let running = AppScanner.currentRunningApplications()
         var changed = false
+        var addedNewRunningApp = false
         var updated = allLauncherItems
+
+        var bundleIDCounts: [String: Int] = [:]
+        var knownBundleURLs: Set<URL> = []
+        var usedIDs: Set<String> = []
+        for item in updated {
+            usedIDs.insert(item.id)
+            guard !item.isBuiltIn else { continue }
+            if let bid = item.bundleIdentifier?.lowercased(), !bid.isEmpty {
+                bundleIDCounts[bid, default: 0] += 1
+            }
+            if let url = item.bundleURL?.standardizedFileURL {
+                knownBundleURLs.insert(url)
+            }
+        }
+
         for idx in updated.indices {
             guard !updated[idx].isBuiltIn else { continue }
-            let isNowRunning = (updated[idx].bundleIdentifier.map { running.bundleIDs.contains($0) } ?? false)
-                || (updated[idx].bundleURL.map { running.bundleURLs.contains($0.standardizedFileURL) } ?? false)
+            let urlMatch = updated[idx].bundleURL.map { running.bundleURLs.contains($0.standardizedFileURL) } ?? false
+            let sharesBundleID = updated[idx].bundleIdentifier.map { (bundleIDCounts[$0.lowercased()] ?? 0) > 1 } ?? false
+            let bidMatch = !sharesBundleID && (updated[idx].bundleIdentifier.map { running.bundleIDs.contains($0) } ?? false)
+            let isNowRunning = urlMatch || bidMatch
             if updated[idx].isRunning != isNowRunning {
                 updated[idx].isRunning = isNowRunning
                 changed = true
             }
         }
+
+        if !isSnapshotMode {
+            let trashPrefix = NSHomeDirectory() + "/.Trash/"
+            for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+                guard let bundleURL = app.bundleURL?.standardizedFileURL,
+                      bundleURL.pathExtension.lowercased() == "app",
+                      !bundleURL.path.hasPrefix(trashPrefix),
+                      knownBundleURLs.insert(bundleURL).inserted,
+                      let discovered = appScanner.makeItem(
+                        for: bundleURL,
+                        runningBundleIDs: running.bundleIDs,
+                        runningBundleURLs: running.bundleURLs
+                      )
+                else {
+                    continue
+                }
+                let itemToInsert: LauncherItem
+                if usedIDs.insert(discovered.id).inserted {
+                    itemToInsert = discovered
+                } else {
+                    let uniqueID = "\(discovered.id)#\(bundleURL.resolvingSymlinksInPath().path.lowercased())"
+                    usedIDs.insert(uniqueID)
+                    itemToInsert = LauncherItem(
+                        id: uniqueID,
+                        kind: discovered.kind,
+                        displayName: discovered.displayName,
+                        alternateNames: discovered.alternateNames,
+                        pinyinIndex: discovered.pinyinIndex,
+                        alternatePinyinIndices: discovered.alternatePinyinIndices,
+                        isRunning: true
+                    )
+                }
+                updated.append(itemToInsert)
+                changed = true
+                addedNewRunningApp = true
+            }
+        }
+
+        if addedNewRunningApp {
+            updated.sort {
+                $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+            }
+        }
         if changed {
             allLauncherItems = updated
+            if addedNewRunningApp {
+                recomputeLauncherResults()
+            }
         }
     }
 
@@ -1245,6 +1363,14 @@ final class CapiAppModel {
         }
         self.rankedLauncherItems = ranked
         self.launcherSections = buildLauncherSections(from: ranked, query: launcherQuery)
+
+        if !isSnapshotMode && !trimmed.isEmpty && rankedLauncherItems.isEmpty {
+            let nowUptime = ProcessInfo.processInfo.systemUptime
+            if nowUptime - lastEmptyMatchRescanUptime > 1.0 {
+                lastEmptyMatchRescanUptime = nowUptime
+                rescanApplicationsIfChangedAsync(force: false)
+            }
+        }
 
         if trimmed.isEmpty {
             currentCalculatorResult = nil
@@ -1925,6 +2051,7 @@ final class CapiAppModel {
         let prompt = rawPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
         fastConversationHistory = []
+        fastTurnGeneration = 0
         launcherStageMode = .idle
         selectedLauncherIndex = 0
         mascot.impulse(squash: 0.86, nodPitch: 0.34, happyMs: 850)
@@ -2078,7 +2205,8 @@ final class CapiAppModel {
         let isMeetingLookup = (explicitQuery == nil) && isMeetingCommandQuery && extractedMeetingCommandTitle == nil
         let effectiveQuery = isMeetingLookup ? "" : ((explicitQuery == nil ? extractedMeetingCommandTitle : nil) ?? rawClean)
 
-        if launcherStageMode == .fast {
+        let wasAlreadyInFastStage = (launcherStageMode == .fast)
+        if wasAlreadyInFastStage {
             let priorAnswer = assistantAnswerMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
             if !lastFastQuery.isEmpty && !priorAnswer.isEmpty {
                 fastConversationHistory.append(
@@ -2095,13 +2223,17 @@ final class CapiAppModel {
             }
         } else {
             fastConversationHistory = []
+            fastTurnGeneration = 0
         }
 
         if !effectiveQuery.isEmpty {
             lastFastQuery = effectiveQuery
         }
 
-        measuredLauncherStageHeight = nil
+        fastTurnGeneration &+= 1
+        if !wasAlreadyInFastStage {
+            measuredLauncherStageHeight = nil
+        }
         assistantInlineMode = .answering
         isStreamingInlineAnswer = false
         assistantAnswerMarkdown = ""
@@ -2110,6 +2242,9 @@ final class CapiAppModel {
         launcherStageMode = .fast
         if explicitQuery != nil || !launcherQuery.isEmpty || !launcherPastedChips.isEmpty {
             clearLauncherComposer()
+        }
+        if !isSnapshotMode {
+            mascot.impulse(squash: 0.94, nodPitch: -0.14, wideMs: 260)
         }
         syncMascotContext()
         notifyDesiredPanelHeight()
@@ -2830,6 +2965,7 @@ final class CapiAppModel {
         launcherComposerHeight = 22
         wasAgentIntent = false
         fastConversationHistory = []
+        fastTurnGeneration = 0
         launcherQuery = ""
         launcherAgentRoute = .fastAnswer
         launcherStageMode = .idle
